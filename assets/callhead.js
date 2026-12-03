@@ -15,7 +15,7 @@ window.NuqtaCallHead = function (getKey) {
   function perf(c) {
     const log = D.log.filter(l => l.callerId === c.id), mine = D.tasks.filter(t => t.caller === c.id), now = Date.now(), today = log.filter(l => dayOf(l.at) === new Date().toDateString());
     return { c, hour: log.filter(l => now - new Date(l.at) < 36e5).length, today: today.length, total: log.length, answered: today.filter(l => l.result === "Answered").length,
-      people: mine.length, fresh: mine.filter(t => !t.calls).length, over: mine.filter(C.overdue).length, ok: mine.filter(t => t.status === "Confirmed").length, no: mine.filter(t => t.status === "Cancelled").length,
+      people: mine.length, fresh: mine.filter(t => t.status === "Follow up" && !t.calls).length, done: mine.filter(t => t.status === "Done").length, over: mine.filter(C.overdue).length, ok: mine.filter(t => t.status === "Confirmed").length, no: mine.filter(t => t.status === "Cancelled").length,
       last: log.length ? log[log.length - 1].at : "" };
   }
   const table = (head, rows, empty) => `<thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}" class="empty">${empty}</td></tr>`}</tbody>`;
@@ -25,8 +25,8 @@ window.NuqtaCallHead = function (getKey) {
     const P = D.team.map(perf).sort((a, b) => b.hour - a.hour || b.today - a.today), sum = k => P.reduce((s, p) => s + p[k], 0);
     $("#chKpis").innerHTML = [["Calls in last hour", sum("hour")], ["Calls today", sum("today")], ["Total calls", D.log.length], ["Confirmed", sum("ok")], ["Cancelled", sum("no")], ["Follow-ups overdue", sum("over")]]
       .map(([l, v], i) => `<div class="kpi${i ? "" : " kpi-hi"}"><div class="lbl">${l}</div><b>${N.fmt(v)}</b></div>`).join("");
-    $("#chPerf").innerHTML = table(["Member", "Last hour", "Today", "Last call", "Answered today", "Total", "People", "Not called", "Overdue", "Confirmed", "Cancelled", ""],
-      P.map(p => `<tr><td>${N.esc(p.c.name)}${p.c.active ? "" : " <small>switched off</small>"}</td><td>${p.hour ? `<span class="badge ok">${p.hour}</span>` : '<span class="badge no">0</span>'}</td><td><b>${p.today}</b></td><td style="white-space:nowrap">${ago(p.last)}</td><td>${p.answered}</td><td>${p.total}</td><td>${p.people}</td><td>${p.fresh}</td><td>${p.over}</td><td>${p.ok}</td><td>${p.no}</td>
+    $("#chPerf").innerHTML = table(["Member", "Last hour", "Today", "Last call", "Answered today", "Total", "People", "Not called", "Overdue", "Confirmed", "Cancelled", "Done", ""],
+      P.map(p => `<tr><td>${N.esc(p.c.name)}${p.c.active ? "" : " <small>switched off</small>"}</td><td>${p.hour ? `<span class="badge ok">${p.hour}</span>` : '<span class="badge no">0</span>'}</td><td><b>${p.today}</b></td><td style="white-space:nowrap">${ago(p.last)}</td><td>${p.answered}</td><td>${p.total}</td><td>${p.people}</td><td>${p.fresh}</td><td>${p.over}</td><td>${p.ok}</td><td>${p.no}</td><td>${p.done}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-code="${p.c.id}">Show code</button> <button class="btn btn-ghost btn-sm" data-off="${p.c.id}">${p.c.active ? "Switch off" : "Switch on"}</button></td></tr>`).join(""), "Add your first team member below.");
     $("#chCode").innerHTML = shownCode && D.team.find(c => c.id === shownCode) ? (() => { const c = D.team.find(x => x.id === shownCode), msg = `Assalam o Alaikum ${c.name}! Your Nuqta calling page: ${N.siteBase()}calls.html  Your code: ${c.code}  Please do not share it.`;
       return `<div class="cl-code"><b>${N.esc(c.name)}</b> · code <code>${N.esc(c.code)}</code> <button class="btn btn-gold btn-sm" data-copy="${N.esc(msg)}">Copy message</button> <button class="btn btn-ghost btn-sm" data-newcode="${c.id}">Make new code</button></div>`; })() : "";
@@ -43,14 +43,14 @@ window.NuqtaCallHead = function (getKey) {
     $("#chReasons").innerHTML = reasons.map(([r, n]) => `<div class="cl-bar"><span>${r}</span><i style="width:${n / max * 100}%"></i><b>${n}</b></div>`).join("") || '<div class="empty">No responses yet.</div>';
     // assign
     const keepList = $("#chList").value, ticked = N.$$("#chWho input:checked").map(x => x.value);
-    $("#chList").innerHTML = Object.entries(D.lists).map(([k, l]) => `<option value="${k}">${l} (${D.pool[k]} not assigned)</option>`).join(""); if (keepList) $("#chList").value = keepList;
+    $("#chList").innerHTML = Object.entries(D.lists).filter(([k]) => k in D.pool).map(([k, l]) => `<option value="${k}">${l} (${D.pool[k]} not assigned)</option>`).join(""); if (keepList) $("#chList").value = keepList;
     $("#chWho").innerHTML = D.team.filter(c => c.active).map(c => `<label class="cl-tick"><input type="checkbox" value="${c.id}" ${ticked.includes(c.id) ? "checked" : ""}> ${N.esc(c.name)}</label>`).join("") || '<span class="sub">Add a team member first.</span>';
     for (const id of ["#chFrom", "#chTo", "#chFCaller"]) { const s = $(id), v = s.value; s.innerHTML = `<option value="">${id === "#chFrom" ? "From…" : id === "#chTo" ? "To…" : "Everyone"}</option>` + D.team.filter(c => id !== "#chTo" || c.active).map(c => `<option value="${c.id}">${N.esc(c.name)}</option>`).join(""); s.value = v; }
     const fl = $("#chFList"); if (fl.options.length < 2) fl.innerHTML = '<option value="">All lists</option>' + Object.entries(D.lists).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
     people();
   }
   function filtered() {
-    return D.tasks.filter(t => (!fCaller || t.caller === fCaller) && (!fList || t.list === fList) && (!fState || (fState === "over" ? C.overdue(t) : fState === "new" ? !t.calls : t.status === fState)) && (!q || (t.name + " " + t.phone + " " + t.note).toLowerCase().includes(q)))
+    return D.tasks.filter(t => (!fCaller || t.caller === fCaller) && (!fList || t.list === fList) && (!fState || (fState === "over" ? C.overdue(t) : fState === "new" ? t.status === "Follow up" && !t.calls : t.status === fState)) && (!q || (t.name + " " + t.phone + " " + t.note).toLowerCase().includes(q)))
       .sort((a, b) => (b.last || "").localeCompare(a.last || ""));
   }
   function people() {

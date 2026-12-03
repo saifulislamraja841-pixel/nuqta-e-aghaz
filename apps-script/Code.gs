@@ -1408,6 +1408,7 @@ const TEAM_HEAD = ["ID", "Name", "Code", "Active", "Created"];
 const TASK_HEAD = ["ID", "List", "Name", "Phone", "Info", "Caller ID", "Status", "Next Call", "Last Result", "Last Response", "Last Note", "Last Call", "Calls", "Assigned At"];
 const CALLLOG_HEAD = ["At", "Caller ID", "Caller", "Task ID", "List", "Name", "Phone", "Result", "Response", "Note", "Next Call", "Status"];
 const CALL_LISTS = { ambassador: "Ambassadors", talent: "Talent Award", competitions: "Competitions", main: "Main event (not paid)" };
+const ASSIGN_LISTS = ["talent", "competitions"];   // only these people are phoned, and only until their payment is confirmed
 const CALL_RESULTS = ["Answered", "No answer", "Busy", "Switched off", "Wrong number"];
 const CALL_RESPONSES = ["OK, will come", "I have registered", "I will register in 2 hours", "I will register tomorrow", "Call me later", "Not interested", "Out of city", "Budget issue", "Other"];
 const CALL_STATUS = ["Follow up", "Confirmed", "Cancelled"];
@@ -1431,24 +1432,51 @@ function callLog_() {
   return tab_(CALLLOG_TAB, CALLLOG_HEAD).getDataRange().getValues().slice(1).slice(-5000).map(r => ({ at: iso_(r[0]), callerId: bare_(r[1]), caller: bare_(r[2]), task: bare_(r[3]), list: bare_(r[4]), name: bare_(r[5]), phone: bare_(r[6]),
     result: bare_(r[7]), response: bare_(r[8]), note: bare_(r[9]), next: iso_(r[10]), status: bare_(r[11]) }));
 }
-/* The people on one list who can be phoned, one entry per phone number */
-function contacts_(list) {
-  const seen = {}, out = [], pay = list === "main" ? payRows_() : null;
+const last10_ = v => String(v || "").replace(/\D/g, "").slice(-10);
+/* Every phone number a person typed in any of their forms */
+const formPhones_ = p => [].concat.apply([], (p.forms || []).map(f => f.answers.filter(x => COL.phone.test(x[0])).map(x => x[1])));
+/* Phones and emails of everyone whose main-event payment is confirmed, whichever form they used */
+function paid_() {
+  const pay = payRows_(), set = new Set();
+  registrations_().forEach(p => {
+    const x = pay[p.id]; if (!x || x.status !== "Confirmed") return;
+    if (p.email) set.add(p.email);
+    [p.phone].concat(formPhones_(p)).forEach(ph => { const k = last10_(ph); if (k.length >= 9) set.add(k); });
+  });
+  return set;
+}
+/* The people on one list who still need a call, one entry per phone number */
+function contacts_(list, paid) {
+  const seen = {}, out = [];
+  paid = paid || paid_();
   readTab_(list).forEach(r => {
-    const key = String(r.phone || "").replace(/\D/g, "").slice(-10);
-    if (key.length < 9 || seen[key]) return;
-    if (pay) { const x = pay[r.email || "p:" + key]; if (x && x.status === "Confirmed") return; }
+    const key = last10_(r.phone);
+    if (key.length < 9 || seen[key] || paid.has(key) || (r.email && paid.has(r.email))) return;
     seen[key] = 1;
-    out.push({ key, name: r.name || r.email, phone: r.phone, info: [list === "ambassador" ? r.code : "", list === "competitions" ? compsOf_(r.comp).join(", ") : "", r.uni].filter(Boolean).join(" · ") });
+    out.push({ key, name: r.name || r.email, phone: r.phone, info: [list === "competitions" ? compsOf_(r.comp).join(", ") : "", r.uni].filter(Boolean).join(" · ") });
   });
   return out;
 }
+/* Assigned people who no longer need a call are shown as Done: paid, or not a competition / Talent Award entrant.
+   Nothing is written to the sheet, so if a payment is later rejected the person comes back. */
+function shownTasks_(tasks) {
+  const paid = paid_(), open = new Set(), done = new Set();
+  ASSIGN_LISTS.forEach(k => {
+    contacts_(k, paid).forEach(c => open.add(c.key));
+    readTab_(k).forEach(r => { const key = last10_(r.phone); if (paid.has(key) || (r.email && paid.has(r.email))) done.add(key); });
+  });
+  return tasks.map(t => {
+    const key = phoneKey_(t);
+    if (t.status !== "Follow up" || (open.has(key) && !paid.has(key))) return t;
+    return Object.assign({}, t, { status: "Done", next: "", done: paid.has(key) || done.has(key) ? "Paid" : "Not on call list" });
+  });
+}
 const phoneKey_ = t => String(t.id).split("|")[1];
-function unassigned_(list, tasks) { const taken = new Set(tasks.map(phoneKey_)); return contacts_(list).filter(c => !taken.has(c.key)); }    // one person, one caller
+function unassigned_(list, tasks, paid) { const taken = new Set(tasks.map(phoneKey_)); return contacts_(list, paid).filter(c => !taken.has(c.key)); }    // one person, one caller
 function callHead_() {
-  const tasks = tasks_(), pool = {};
-  Object.keys(CALL_LISTS).forEach(k => (pool[k] = unassigned_(k, tasks).length));
-  return { ok: true, generatedAt: new Date().toISOString(), lists: CALL_LISTS, pool, team: team_(), tasks, log: callLog_() };
+  const tasks = tasks_(), pool = {}, paid = paid_();
+  ASSIGN_LISTS.forEach(k => (pool[k] = unassigned_(k, tasks, paid).length));
+  return { ok: true, generatedAt: new Date().toISOString(), lists: CALL_LISTS, pool, team: team_(), tasks: shownTasks_(tasks), log: callLog_() };
 }
 function addCaller_(name) {
   name = String(name || "").trim().slice(0, 40);
@@ -1471,7 +1499,7 @@ function setCaller_(id, change) {
 }
 /* Shares the next unassigned people of a list equally between the chosen callers */
 function assignCalls_(list, callerIds, count) {
-  if (!CALL_LISTS[list]) return { ok: false, message: "Choose a list." };
+  if (ASSIGN_LISTS.indexOf(list) < 0) return { ok: false, message: "Choose a list." };
   count = Math.floor(Number(count));
   if (!(count > 0)) return { ok: false, message: "Enter how many people to assign." };
   return withLock_(() => {
@@ -1489,7 +1517,7 @@ function moveCalls_(from, to) {
   return withLock_(() => {
     if (from === to || !team_().some(c => c.id === to && c.active)) return { ok: false, message: "Choose another active team member." };
     const sh = tab_(TASK_TAB, TASK_HEAD); let n = 0;
-    tasks_().forEach(t => { if (t.caller === from && t.status === "Follow up") { sh.getRange(t.row, 6, 1, 1).setValues([[to]]); n++; } });
+    shownTasks_(tasks_()).forEach(t => { if (t.caller === from && t.status === "Follow up") { sh.getRange(t.row, 6, 1, 1).setValues([[to]]); n++; } });
     return { ok: true, moved: n };
   });
 }
@@ -1503,7 +1531,7 @@ function callerBy_(code) {
 }
 function myCalls_(code) {
   const a = callerBy_(code); if (!a.c) return { ok: false, auth: true, message: a.message };
-  const tasks = tasks_().filter(t => t.caller === a.c.id), mine = new Set(tasks.map(t => t.id)), log = callLog_();
+  const tasks = shownTasks_(tasks_().filter(t => t.caller === a.c.id)), mine = new Set(tasks.map(t => t.id)), log = callLog_();
   return { ok: true, name: a.c.name, id: a.c.id, lists: CALL_LISTS, tasks, history: log.filter(l => mine.has(l.task)), made: log.filter(l => l.callerId === a.c.id).map(l => l.at) };
 }
 function logCall_(code, p) {
@@ -1524,7 +1552,7 @@ function logCall_(code, p) {
     tab_(TASK_TAB, TASK_HEAD).getRange(t.row, 1, 1, TASK_HEAD.length).setValues([taskRow_(t)]);
     tab_(CALLLOG_TAB, CALLLOG_HEAD).appendRow([now, a.c.id, text_(a.c.name), text_(t.id), t.list, text_(t.name), text_(t.phone), result, response, text_(note), next ? new Date(next) : "", status]);
     SpreadsheetApp.flush();
-    const task = Object.assign({}, t); delete task.row;
+    const task = Object.assign({}, shownTasks_([t])[0]); delete task.row;
     return { ok: true, task, entry: { at: now.toISOString(), callerId: a.c.id, caller: a.c.name, task: t.id, result, response, note, next, status } };
   });
 }

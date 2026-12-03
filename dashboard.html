@@ -111,7 +111,7 @@
         <h3 class="cl-top">Calls per day</h3><div class="tbl-wrap"><table class="t" id="chDays"></table></div></div>
       <div class="panel"><div class="panel-head"><div><h3>Everyone assigned</h3><div class="sub" id="chCount"></div></div>
           <div class="inline"><select class="select" id="chFCaller" style="width:auto" aria-label="Caller"></select><select class="select" id="chFList" style="width:auto" aria-label="List"></select>
-          <select class="select" id="chFState" style="width:auto" aria-label="Status"><option value="">Any status</option><option value="new">Not called yet</option><option value="Follow up">Follow up</option><option value="over">Overdue</option><option>Confirmed</option><option>Cancelled</option></select>
+          <select class="select" id="chFState" style="width:auto" aria-label="Status"><option value="">Any status</option><option value="new">Not called yet</option><option value="Follow up">Follow up</option><option value="over">Overdue</option><option>Confirmed</option><option>Cancelled</option><option>Done</option></select>
           <input class="input" id="chQ" placeholder="Search name or phone" style="max-width:200px"></div></div>
         <div class="tbl-wrap"><table class="t" id="chTasks"></table></div></div>
     </section>
@@ -180,8 +180,8 @@
 <script src="assets/core.js?v=20261203k"></script>
 <script src="assets/scan.js?v=20261203k"></script>
 <script src="assets/payments.js?v=20261203k"></script>
-<script src="assets/calls.js?v=20261203k"></script>
-<script src="assets/callhead.js?v=20261203k"></script>
+<script src="assets/calls.js?v=20261203m"></script>
+<script src="assets/callhead.js?v=20261203m"></script>
 <script>
 (function(){
   const N = Nuqta; let REGS; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;

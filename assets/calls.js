@@ -7,7 +7,7 @@ window.NuqtaCalls = (() => {
   const intl = ph => { let d = String(ph).replace(/\D/g, "").replace(/^0092/, "92"); if (/^0/.test(d)) d = "92" + d.slice(1); else if (/^3\d{9}$/.test(d)) d = "92" + d; return d; };
   const when = s => s ? new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   const overdue = t => t.status === "Follow up" && !!t.next && new Date(t.next) <= new Date();
-  const badge = t => t.status === "Confirmed" ? '<span class="badge ok">✓ Confirmed</span>' : t.status === "Cancelled" ? '<span class="badge no">✕ Cancelled</span>' : !t.calls ? '<span class="badge">Not called yet</span>' : overdue(t) ? '<span class="badge no">⏰ Call now</span>' : '<span class="badge gold">Follow up</span>';
+  const badge = t => t.status === "Done" ? `<span class="badge ok">✓ Done · ${N.esc(t.done || "")}</span>` : t.status === "Confirmed" ? '<span class="badge ok">✓ Confirmed</span>' : t.status === "Cancelled" ? '<span class="badge no">✕ Cancelled</span>' : !t.calls ? '<span class="badge">Not called yet</span>' : overdue(t) ? '<span class="badge no">⏰ Call now</span>' : '<span class="badge gold">Follow up</span>';
   const entry = l => `<div class="cl-h"><b>${when(l.at)}</b> ${N.esc(l.caller || "")} · ${N.esc(l.result)}${l.response ? " · " + N.esc(l.response) : ""}${l.note ? " · “" + N.esc(l.note) + "”" : ""} → ${N.esc(l.status)}${l.next ? " (call " + when(l.next) + ")" : ""}</div>`;
   /* value for <input type=datetime-local>, in this device's time */
   const local = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
