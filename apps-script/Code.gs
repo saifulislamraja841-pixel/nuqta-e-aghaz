@@ -86,7 +86,6 @@ function setup() {
 
 /* Runs on every form submission (installed by setup) */
 function onAnySubmit(e) {
-  CacheService.getScriptCache().removeAll(["stats"].concat(Object.keys(TABS).map(k => "rows_" + k)));
   refreshAll();
 }
 /* Runs when a new row lands in the Ambassador response sheet */
@@ -98,11 +97,11 @@ function onAmbassadorRow() {
 /* Google's cache holds at most 100 KB per item, so bigger results are stored in pieces.
    Without this, large results were never cached and every dashboard load recalculated everything. */
 function bigPut_(key, str, ttl) {
-  const cache = CacheService.getScriptCache(), size = 90000;
+  const cache = CacheService.getScriptCache(), size = 30000;                  // characters; Urdu takes up to 3 bytes each, the limit is 100 KB
   try {
     if (str.length <= size) { cache.put(key, str, ttl); return; }
     const parts = {}, n = Math.ceil(str.length / size);
-    if (n > 40) return;                                    // over ~3.6 MB: don't cache
+    if (n > 120) return;                                    // over ~3.6 MB: don't cache
     for (let i = 0; i < n; i++) parts[key + "#" + i] = str.slice(i * size, (i + 1) * size);
     cache.putAll(parts, ttl);
     cache.put(key, "#parts:" + n, ttl);
@@ -123,11 +122,11 @@ function bigGet_(key) {
 const CACHE_SECONDS = 6 * 3600;
 function refreshAll() {
   syncAmbassadors_(SEND_AMBASSADOR_EMAIL);                  // catches any row the submit trigger missed
+  Object.keys(TABS).forEach(k => readTab_(k, true));        // replaced in place, so nobody waits for the forms
   try { syncParticipants_(SEND_PARTICIPANT_EMAIL); } catch (e) { Logger.log("Participants: " + e); }
   try { continueReminders_(); } catch (e) { Logger.log("Reminders: " + e); }
   const cache = CacheService.getScriptCache();
-  cache.removeAll(["stats"].concat(Object.keys(TABS).map(k => "rows_" + k)));
-  Object.keys(TABS).forEach(k => readTab_(k));
+  cache.remove("stats");
   stats_();
   try { formPeople_(true); } catch (e) { Logger.log("Registrations: " + e); }
   try { cache.remove("activity"); activity_(); } catch (e) { Logger.log("Activity: " + e); }   // keep the dashboard's login data ready
@@ -475,8 +474,10 @@ function readForm_(key) {
   });
 }
 /* Rows for one form, with ambassador codes attached; cached for 2 minutes */
-function readTab_(key) {
-  const cache = CacheService.getScriptCache(), hit = bigGet_("rows_" + key);
+const ROWS_MEMO_ = {};                                        // each list is loaded once per request
+function readTab_(key, force) {
+  if (!force && ROWS_MEMO_[key]) return ROWS_MEMO_[key];
+  const hit = !force && bigGet_("rows_" + key);
   let rows;
   if (hit) rows = JSON.parse(hit).map(r => (r.ts = new Date(r.ts), r));
   else {
@@ -487,7 +488,7 @@ function readTab_(key) {
     const byEmail = {}; ambRows_().forEach(c => (byEmail[c.email] = c));
     rows = rows.filter(r => byEmail[r.email]).map(r => Object.assign({}, r, { code: byEmail[r.email].code }));
   }
-  return rows;
+  return (ROWS_MEMO_[key] = rows);
 }
 function compsOf_(s) { return COMPETITIONS.filter(c => c[1].test(s)).map(c => c[0]); }
 function dayKey_(d) { return Utilities.formatDate(d, "Asia/Karachi", "yyyy-MM-dd"); }
@@ -1405,10 +1406,11 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 /* -------------------- CALLING TEAM: assignments, call log, performance -------------------- */
 const TEAM_TAB = "Team", TASK_TAB = "Call Tasks", CALLLOG_TAB = "Call Log";
 const TEAM_HEAD = ["ID", "Name", "Code", "Active", "Created"];
-const TASK_HEAD = ["ID", "List", "Name", "Phone", "Info", "Caller ID", "Status", "Next Call", "Last Result", "Last Response", "Last Note", "Last Call", "Calls", "Assigned At"];
+const TASK_HEAD = ["ID", "List", "Name", "Phone", "Info", "Caller ID", "Status", "Next Call", "Last Result", "Last Response", "Last Note", "Last Call", "Calls", "Assigned At", "Paid Call"];
 const CALLLOG_HEAD = ["At", "Caller ID", "Caller", "Task ID", "List", "Name", "Phone", "Result", "Response", "Note", "Next Call", "Status"];
 const CALL_LISTS = { ambassador: "Ambassadors", talent: "Talent Award", competitions: "Competitions", main: "Main event (not paid)" };
-const ASSIGN_LISTS = ["talent", "competitions"];   // only these people are phoned, and only until their payment is confirmed
+const ASSIGN_LISTS = ["talent", "competitions", "ambassador"];
+const PRO_ACTIVE_MIN = 5;                          // ambassador referrals: 5+ pro active, 1-4 active, 0 inactive
 const CALL_RESULTS = ["Answered", "No answer", "Busy", "Switched off", "Wrong number"];
 const CALL_RESPONSES = ["OK, will come", "I have registered", "I will register in 2 hours", "I will register tomorrow", "Call me later", "Not interested", "Out of city", "Budget issue", "Other"];
 const CALL_STATUS = ["Follow up", "Confirmed", "Cancelled"];
@@ -1425,9 +1427,9 @@ function team_() {
 }
 function tasks_() {
   return tab_(TASK_TAB, TASK_HEAD).getDataRange().getValues().slice(1).map((r, i) => ({ row: i + 2, id: bare_(r[0]), list: bare_(r[1]), name: bare_(r[2]), phone: bare_(r[3]), info: bare_(r[4]), caller: bare_(r[5]),
-    status: bare_(r[6]) || "Follow up", next: iso_(r[7]), result: bare_(r[8]), response: bare_(r[9]), note: bare_(r[10]), last: iso_(r[11]), calls: Number(r[12]) || 0, assigned: iso_(r[13]) })).filter(t => t.id);
+    status: bare_(r[6]) || "Follow up", next: iso_(r[7]), result: bare_(r[8]), response: bare_(r[9]), note: bare_(r[10]), last: iso_(r[11]), calls: Number(r[12]) || 0, assigned: iso_(r[13]), keep: bare_(r[14]) === "Yes" })).filter(t => t.id);
 }
-const taskRow_ = t => [text_(t.id), t.list, text_(t.name), text_(t.phone), text_(t.info), t.caller, t.status, t.next ? new Date(t.next) : "", t.result, t.response, text_(t.note), t.last ? new Date(t.last) : "", t.calls, t.assigned ? new Date(t.assigned) : ""];
+const taskRow_ = t => [text_(t.id), t.list, text_(t.name), text_(t.phone), text_(t.info), t.caller, t.status, t.next ? new Date(t.next) : "", t.result, t.response, text_(t.note), t.last ? new Date(t.last) : "", t.calls, t.assigned ? new Date(t.assigned) : "", t.keep ? "Yes" : ""];
 function callLog_() {
   return tab_(CALLLOG_TAB, CALLLOG_HEAD).getDataRange().getValues().slice(1).slice(-5000).map(r => ({ at: iso_(r[0]), callerId: bare_(r[1]), caller: bare_(r[2]), task: bare_(r[3]), list: bare_(r[4]), name: bare_(r[5]), phone: bare_(r[6]),
     result: bare_(r[7]), response: bare_(r[8]), note: bare_(r[9]), next: iso_(r[10]), status: bare_(r[11]) }));
@@ -1445,38 +1447,57 @@ function paid_() {
   });
   return set;
 }
-/* The people on one list who still need a call, one entry per phone number */
+/* Registrations brought in by each ambassador, counted like the leaderboard */
+function refCounts_() {
+  const n = {};
+  ["main", "competitions", "talent"].forEach(k => {
+    const seen = {};
+    readTab_(k).forEach(r => { const who = r.email || r.phone || r.name, a = refKey_(r.ref); if (!who || seen[who] || !a) return; seen[who] = 1; n[a] = (n[a] || 0) + 1; });
+  });
+  return n;
+}
+const level_ = n => n >= PRO_ACTIVE_MIN ? "pro" : n > 0 ? "active" : "inactive";
+/* Everyone on one list, one entry per phone number, with payment (and activity for ambassadors) */
 function contacts_(list, paid) {
-  const seen = {}, out = [];
+  const seen = {}, out = [], refs = list === "ambassador" ? refCounts_() : null;
   paid = paid || paid_();
   readTab_(list).forEach(r => {
     const key = last10_(r.phone);
-    if (key.length < 9 || seen[key] || paid.has(key) || (r.email && paid.has(r.email))) return;
+    if (key.length < 9 || seen[key]) return;
     seen[key] = 1;
-    out.push({ key, name: r.name || r.email, phone: r.phone, info: [list === "competitions" ? compsOf_(r.comp).join(", ") : "", r.uni].filter(Boolean).join(" · ") });
+    const c = { key, name: r.name || r.email, phone: r.phone, info: [list === "competitions" ? compsOf_(r.comp).join(", ") : "", r.uni].filter(Boolean).join(" · "),
+      paid: paid.has(key) || !!(r.email && paid.has(r.email)) };
+    if (refs) { c.refs = refs[refKey_(r.code)] || 0; c.level = level_(c.refs); }
+    out.push(c);
   });
   return out;
 }
-/* Assigned people who no longer need a call are shown as Done: paid, or not a competition / Talent Award entrant.
-   Nothing is written to the sheet, so if a payment is later rejected the person comes back. */
-function shownTasks_(tasks) {
-  const paid = paid_(), open = new Set(), done = new Set();
-  ASSIGN_LISTS.forEach(k => {
-    contacts_(k, paid).forEach(c => open.add(c.key));
-    readTab_(k).forEach(r => { const key = last10_(r.phone); if (paid.has(key) || (r.email && paid.has(r.email))) done.add(key); });
-  });
+/* Adds payment and activity to assigned people. Someone assigned while unpaid is shown as Done once they pay
+   (ambassadors stay open). Nothing is written to the sheet, so a rejected payment brings them back. */
+function shownTasks_(tasks, paid) {
+  paid = paid || paid_();
+  const on = {}, amb = {};
+  ASSIGN_LISTS.forEach(k => contacts_(k, paid).forEach(c => { on[c.key] = on[c.key] || c.paid; if (k === "ambassador") amb[c.key] = c; }));
   return tasks.map(t => {
-    const key = phoneKey_(t);
-    if (t.status !== "Follow up" || (open.has(key) && !paid.has(key))) return t;
-    return Object.assign({}, t, { status: "Done", next: "", done: paid.has(key) || done.has(key) ? "Paid" : "Not on call list" });
+    const key = phoneKey_(t), x = { paid: key in on ? on[key] : paid.has(key) };
+    if (t.list === "ambassador" && amb[key]) { x.level = amb[key].level; x.refs = amb[key].refs; }
+    if (t.status === "Follow up" && (!(key in on) || (x.paid && !t.keep && t.list !== "ambassador"))) Object.assign(x, { status: "Done", next: "", done: x.paid ? "Paid" : "Not on call list" });
+    return Object.assign({}, t, x);
   });
 }
 const phoneKey_ = t => String(t.id).split("|")[1];
+const released_ = (list, tasks, paid) => shownTasks_(tasks.filter(t => !t.caller && t.list === list), paid).filter(t => t.status === "Follow up");
 function unassigned_(list, tasks, paid) { const taken = new Set(tasks.map(phoneKey_)); return contacts_(list, paid).filter(c => !taken.has(c.key)); }    // one person, one caller
+/* Does this person fit the chosen payment ("unpaid", "paid" or "all") and ambassador activity? */
+const fits_ = (c, pay, level) => (pay === "all" || (pay === "paid") === !!c.paid) && (!level || c.level === level);
 function callHead_() {
-  const tasks = tasks_(), pool = {}, paid = paid_();
-  ASSIGN_LISTS.forEach(k => (pool[k] = unassigned_(k, tasks, paid).length));
-  return { ok: true, generatedAt: new Date().toISOString(), lists: CALL_LISTS, pool, team: team_(), tasks: shownTasks_(tasks), log: callLog_() };
+  const tasks = tasks_(), pool = {}, avail = {}, paid = paid_();
+  ASSIGN_LISTS.forEach(k => {
+    const free = unassigned_(k, tasks, paid).concat(released_(k, tasks, paid));
+    pool[k] = free.length; avail[k] = {};
+    free.forEach(c => { const g = (c.paid ? "paid" : "unpaid") + "|" + (c.level || ""); avail[k][g] = (avail[k][g] || 0) + 1; });
+  });
+  return { ok: true, generatedAt: new Date().toISOString(), lists: CALL_LISTS, pool, avail, team: team_(), tasks: shownTasks_(tasks, paid), log: callLog_(), competitions: COMPETITIONS.map(c => c[0]) };
 }
 function addCaller_(name) {
   name = String(name || "").trim().slice(0, 40);
@@ -1498,27 +1519,64 @@ function setCaller_(id, change) {
   });
 }
 /* Shares the next unassigned people of a list equally between the chosen callers */
-function assignCalls_(list, callerIds, count) {
+function assignCalls_(list, callerIds, count, pay, level) {
+  pay = ["paid", "all"].indexOf(pay) >= 0 ? pay : "unpaid";
+  level = list === "ambassador" ? String(level || "") : "";
   if (ASSIGN_LISTS.indexOf(list) < 0) return { ok: false, message: "Choose a list." };
   count = Math.floor(Number(count));
   if (!(count > 0)) return { ok: false, message: "Enter how many people to assign." };
   return withLock_(() => {
     const ids = [].concat(callerIds || []).filter(id => team_().some(c => c.id === id && c.active));
     if (!ids.length) return { ok: false, message: "Choose at least one active team member." };
-    const tasks = tasks_(), now = new Date().toISOString();
-    const add = unassigned_(list, tasks).slice(0, Math.min(count, 500)).map((c, i) => taskRow_({ id: list + "|" + c.key, list, name: c.name, phone: c.phone, info: c.info, caller: ids[i % ids.length],
-      status: "Follow up", next: "", result: "", response: "", note: "", last: "", calls: 0, assigned: now }));
-    if (add.length) { const sh = tab_(TASK_TAB, TASK_HEAD); sh.getRange(sh.getLastRow() + 1, 1, add.length, TASK_HEAD.length).setValues(add); }
-    return { ok: true, assigned: add.length };
+    const tasks = tasks_(), now = new Date().toISOString(), want = Math.min(count, 500);
+    const again = released_(list, tasks).filter(t => fits_(t, pay, level)).slice(0, want);                     // released people go out first
+    again.forEach((t, i) => give_(t, ids[i % ids.length]));
+    const add = unassigned_(list, tasks).filter(c => fits_(c, pay, level)).slice(0, want - again.length).map((c, i) => taskRow_({ id: list + "|" + c.key, list, name: c.name, phone: c.phone, info: c.info, caller: ids[(again.length + i) % ids.length],
+      status: "Follow up", next: "", result: "", response: "", note: "", last: "", calls: 0, assigned: now, keep: c.paid }));
+    if (add.length) { const sh = tab_(TASK_TAB, TASK_HEAD); sh.getRange(1, TASK_HEAD.length).setValue(TASK_HEAD[TASK_HEAD.length - 1]); sh.getRange(sh.getLastRow() + 1, 1, add.length, TASK_HEAD.length).setValues(add); }
+    return { ok: true, assigned: again.length + add.length };
   });
 }
-/* Gives one caller's unfinished people to another */
-function moveCalls_(from, to) {
+/* Puts one assigned person with another caller, or with nobody ("") */
+function give_(t, to) {
+  const sh = tab_(TASK_TAB, TASK_HEAD);
+  sh.getRange(t.row, 6, 1, 1).setValues([[to]]);
+  sh.getRange(t.row, 14, 1, 1).setValues([[new Date()]]);
+}
+const canTake_ = to => to === "release" || team_().some(c => c.id === to && c.active);
+/* Head: transfers or releases a caller's unfinished people (all, or some of one list). Not-called people move first. */
+function moveCalls_(from, to, list, count) {
   return withLock_(() => {
-    if (from === to || !team_().some(c => c.id === to && c.active)) return { ok: false, message: "Choose another active team member." };
-    const sh = tab_(TASK_TAB, TASK_HEAD); let n = 0;
-    shownTasks_(tasks_()).forEach(t => { if (t.caller === from && t.status === "Follow up") { sh.getRange(t.row, 6, 1, 1).setValues([[to]]); n++; } });
-    return { ok: true, moved: n };
+    if (!from || from === to || !canTake_(to)) return { ok: false, message: "Choose who to move from and to." };
+    let mine = shownTasks_(tasks_()).filter(t => t.caller === from && t.status === "Follow up" && (!list || t.list === list)).sort((a, b) => a.calls - b.calls);
+    count = Math.floor(Number(count));
+    if (count > 0) mine = mine.slice(0, count);
+    mine.forEach(t => give_(t, to === "release" ? "" : to));
+    return { ok: true, moved: mine.length };
+  });
+}
+/* Head: shares chosen people equally between one or more callers, or releases them ("release") */
+function transferCalls_(ids, to) {
+  return withLock_(() => {
+    const dest = [].concat(to || []).filter(String);
+    if (!dest.length || !dest.every(canTake_) || (dest.length > 1 && dest.indexOf("release") >= 0)) return { ok: false, message: "Choose team members, or release." };
+    const want = new Set([].concat(ids || []));
+    const rows = shownTasks_(tasks_().filter(t => want.has(t.id))).filter(t => t.status === "Follow up");
+    if (!rows.length) return { ok: false, message: "Only unfinished calls can be moved." };
+    rows.forEach((t, i) => give_(t, dest[0] === "release" ? "" : dest[i % dest.length]));
+    return { ok: true, moved: rows.length };
+  });
+}
+/* Caller: releases or transfers one of their own people */
+function passCall_(code, id, to) {
+  const a = callerBy_(code); if (!a.c) return { ok: false, auth: true, message: a.message };
+  return withLock_(() => {
+    if (to === a.c.id || !canTake_(to)) return { ok: false, message: "Choose another team member, or release." };
+    const t = shownTasks_(tasks_().filter(x => x.id === id && x.caller === a.c.id))[0];
+    if (!t) return { ok: false, message: "This person is no longer assigned to you. Press Refresh." };
+    if (t.status !== "Follow up") return { ok: false, message: "This call is already finished." };
+    give_(t, to === "release" ? "" : to);
+    return { ok: true };
   });
 }
 function callerBy_(code) {
@@ -1532,7 +1590,7 @@ function callerBy_(code) {
 function myCalls_(code) {
   const a = callerBy_(code); if (!a.c) return { ok: false, auth: true, message: a.message };
   const tasks = shownTasks_(tasks_().filter(t => t.caller === a.c.id)), mine = new Set(tasks.map(t => t.id)), log = callLog_();
-  return { ok: true, name: a.c.name, id: a.c.id, lists: CALL_LISTS, tasks, history: log.filter(l => mine.has(l.task)), made: log.filter(l => l.callerId === a.c.id).map(l => l.at) };
+  return { ok: true, name: a.c.name, id: a.c.id, team: team_().filter(c => c.active && c.id !== a.c.id).map(c => ({ id: c.id, name: c.name })), lists: CALL_LISTS, tasks, history: log.filter(l => mine.has(l.task)), made: log.filter(l => l.callerId === a.c.id).map(l => l.at) };
 }
 function logCall_(code, p) {
   const a = callerBy_(code); if (!a.c) return { ok: false, auth: true, message: a.message };
@@ -1593,12 +1651,14 @@ function doPost(e) {
     if (p.action === "gateWalkIn") return json_(gateWalkIn_(p.pin, p.name, p.phone, p.university, p.by));
     if (p.action === "myCalls") return json_(myCalls_(p.code));
     if (p.action === "logCall") return json_(logCall_(p.code, p));
+    if (p.action === "passCall") return json_(passCall_(p.code, p.task, p.to));
     if (!keyOk_(p.key)) return json_({ error: "Invalid admin key" });
     if (p.action === "callHead") return json_(callHead_());
     if (p.action === "addCaller") return json_(addCaller_(p.name));
     if (p.action === "setCaller") return json_(setCaller_(p.id, p.change));
-    if (p.action === "assignCalls") return json_(assignCalls_(p.list, p.callers, p.count));
-    if (p.action === "moveCalls") return json_(moveCalls_(p.from, p.to));
+    if (p.action === "assignCalls") return json_(assignCalls_(p.list, p.callers, p.count, p.pay, p.level));
+    if (p.action === "moveCalls") return json_(moveCalls_(p.from, p.to, p.list, p.count));
+    if (p.action === "transferCalls") return json_(transferCalls_(p.ids, p.to));
     if (p.action === "registrations") return json_(registrationList_());
     if (p.action === "confirmPayment") return json_(confirmPayment_(p.id, p.amount, p.method, p.note));
     if (p.action === "setPayment") return json_(setPayment_(p.id, p.status, p.note));

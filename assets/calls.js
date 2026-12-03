@@ -8,6 +8,11 @@ window.NuqtaCalls = (() => {
   const when = s => s ? new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   const overdue = t => t.status === "Follow up" && !!t.next && new Date(t.next) <= new Date();
   const badge = t => t.status === "Done" ? `<span class="badge ok">✓ Done · ${N.esc(t.done || "")}</span>` : t.status === "Confirmed" ? '<span class="badge ok">✓ Confirmed</span>' : t.status === "Cancelled" ? '<span class="badge no">✕ Cancelled</span>' : !t.calls ? '<span class="badge">Not called yet</span>' : overdue(t) ? '<span class="badge no">⏰ Call now</span>' : '<span class="badge gold">Follow up</span>';
+  const LEVELS = { pro: "Pro active", active: "Active", inactive: "Inactive" };
+  const PAY = '<option value="">Paid and unpaid</option><option value="unpaid">Unpaid</option><option value="paid">Paid</option>';
+  const LEVEL = '<option value="">All ambassador levels</option>' + Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l} ambassadors</option>`).join("");
+  const matches = (t, pay, level) => (!pay || (pay === "paid") === !!t.paid) && (!level || t.level === level);
+  const tags = t => `<span class="badge ${t.paid ? "ok" : "no"}">${t.paid ? "Paid" : "Unpaid"}</span>` + (t.level ? ` <span class="badge gold">${LEVELS[t.level]} · ${t.refs} referral${t.refs === 1 ? "" : "s"}</span>` : "");
   const entry = l => `<div class="cl-h"><b>${when(l.at)}</b> ${N.esc(l.caller || "")} · ${N.esc(l.result)}${l.response ? " · " + N.esc(l.response) : ""}${l.note ? " · “" + N.esc(l.note) + "”" : ""} → ${N.esc(l.status)}${l.next ? " (call " + when(l.next) + ")" : ""}</div>`;
   /* value for <input type=datetime-local>, in this device's time */
   const local = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
@@ -19,7 +24,7 @@ window.NuqtaCalls = (() => {
   }
 
   function page() {
-    let code = N.store.get("nuqta_caller") || "", D = null, view = "due", open = "", q = "";
+    let code = N.store.get("nuqta_caller") || "", D = null, view = "due", open = "", q = "", pay = "", level = "";
     const el = N.$("#main"), login = N.$("#codeForm");
     const V = [["due", "Call now", t => overdue(t)], ["new", "Not called", t => t.status === "Follow up" && !t.calls], ["later", "Later", t => t.status === "Follow up" && t.calls && !overdue(t)], ["done", "Done", t => t.status !== "Follow up"], ["all", "All", () => true]];
     const signOut = () => { N.store.del("nuqta_caller"); code = ""; D = null; login.hidden = false; el.hidden = true; };
@@ -46,18 +51,30 @@ window.NuqtaCalls = (() => {
           <div class="inline"><button type="button" class="btn btn-ghost btn-sm" data-in="1">In 1 hour</button><button type="button" class="btn btn-ghost btn-sm" data-in="2">In 2 hours</button><button type="button" class="btn btn-ghost btn-sm" data-in="t">Tomorrow 11 AM</button></div></div>
         <button class="btn btn-primary btn-block">Save call</button></form>`;
     }
+    const passer = t => `<div class="inline cl-pass" data-id="${N.esc(t.id)}"><select class="select" style="width:auto" aria-label="Transfer or release"><option value="">Can't call? Choose…</option>${(D.team || []).map(c => `<option value="${N.esc(c.id)}">Transfer to ${N.esc(c.name)}</option>`).join("")}<option value="release">Release back to head</option></select><button type="button" class="btn btn-ghost btn-sm" data-pass>Confirm</button></div>`;
+    async function pass(b) {
+      const box = b.closest(".cl-pass"), to = box.querySelector("select").value, task = box.dataset.id;
+      if (!to) return N.toast("Choose a team member, or release");
+      b.disabled = true;
+      try {
+        const r = await N.post({ action: "passCall", code, task, to });
+        if (!r.ok) { if (r.auth) signOut(); throw new Error(r.message); }
+        D.tasks = D.tasks.filter(t => t.id !== task); open = ""; render(); N.toast(to === "release" ? "Released" : "Transferred");
+      } catch (err) { N.toast("Not done: " + err.message); b.disabled = false; }
+    }
     function render() {
       stats();
-      N.$("#tabs").innerHTML = V.map(([k, l, f]) => `<button type="button" data-v="${k}" class="${k === view ? "on" : ""}">${l} <span>${D.tasks.filter(f).length}</span></button>`).join("");
-      const f = V.find(v => v[0] === view)[2], rows = D.tasks.filter(t => (q ? (t.name + " " + t.phone).toLowerCase().includes(q) : f(t)))
+      const mine = D.tasks.filter(t => matches(t, pay, level));
+      N.$("#tabs").innerHTML = V.map(([k, l, f]) => `<button type="button" data-v="${k}" class="${k === view ? "on" : ""}">${l} <span>${mine.filter(f).length}</span></button>`).join("");
+      const f = V.find(v => v[0] === view)[2], rows = mine.filter(t => (q ? (t.name + " " + t.phone).toLowerCase().includes(q) : f(t)))
         .sort((a, b) => (a.next || "9").localeCompare(b.next || "9") || a.name.localeCompare(b.name));
       N.$("#list").innerHTML = rows.slice(0, 100).map(t => {
         const h = D.history.filter(l => l.task === t.id).reverse();
-        return `<div class="panel cl-card"><div><b>${N.esc(t.name || "(no name)")}</b> ${badge(t)}</div>
+        return `<div class="panel cl-card"><div><b>${N.esc(t.name || "(no name)")}</b> ${badge(t)} ${tags(t)}</div>
           <div class="sub">${N.esc([D.lists[t.list], t.phone, t.info].filter(Boolean).join(" · "))}</div>
           ${t.next ? `<div class="cl-h">Next call: <b>${when(t.next)}</b></div>` : ""}${h.slice(0, open === t.id ? 20 : 1).map(entry).join("")}
           <div class="inline"><a class="btn btn-gold btn-sm" href="tel:+${intl(t.phone)}">Call</a><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="https://wa.me/${intl(t.phone)}">WhatsApp</a>
-          <button type="button" class="btn btn-primary btn-sm" data-log="${N.esc(t.id)}">${open === t.id ? "Close" : "Log call"}</button></div>${open === t.id ? form(t) : ""}</div>`;
+          <button type="button" class="btn btn-primary btn-sm" data-log="${N.esc(t.id)}">${open === t.id ? "Close" : "Log call"}</button></div>${open === t.id ? form(t) + (t.status === "Follow up" ? passer(t) : "") : ""}</div>`;
       }).join("") || `<div class="panel empty">${D.tasks.length ? "Nothing in this list." : "No one is assigned to you yet. Ask your head."}</div>`;
     }
     login.addEventListener("submit", async e => {
@@ -67,10 +84,14 @@ window.NuqtaCalls = (() => {
     });
     N.$("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) { view = b.dataset.v; open = ""; q = N.$("#q").value = ""; render(); } });
     N.$("#q").addEventListener("input", e => { q = e.target.value.toLowerCase().trim(); open = ""; render(); });
+    N.$("#fPay").innerHTML = PAY; N.$("#fLevel").innerHTML = LEVEL;
+    N.$("#fPay").addEventListener("change", e => { pay = e.target.value; open = ""; render(); });
+    N.$("#fLevel").addEventListener("change", e => { level = e.target.value; open = ""; render(); });
     N.$("#reload").addEventListener("click", () => load().then(() => N.toast("Updated")).catch(err => N.toast(err.message)));
     N.$("#bye").addEventListener("click", signOut);
     N.$("#list").addEventListener("click", e => {
       const l = e.target.closest("[data-log]"); if (l) { open = open === l.dataset.log ? "" : l.dataset.log; return render(); }
+      const p = e.target.closest("[data-pass]"); if (p) return pass(p);
       const i = e.target.closest("[data-in]"); if (!i) return;
       const d = new Date(); if (i.dataset.in === "t") { d.setDate(d.getDate() + 1); d.setHours(11, 0, 0, 0); } else d.setTime(d.getTime() + i.dataset.in * 36e5);
       i.closest("form").elements.next.value = local(d);
@@ -95,5 +116,5 @@ window.NuqtaCalls = (() => {
     if (code) load(true).catch(err => N.toast(err.message));
     setInterval(() => { if (D && !open && !document.hidden) render(); }, 60000);
   }
-  return { RESULTS, RESPONSES, STATUS, when, overdue, badge, entry, page };
+  return { RESULTS, RESPONSES, STATUS, PAY, LEVEL, matches, tags, when, overdue, badge, entry, page };
 })();

@@ -278,6 +278,8 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px}
 .cl-card{display:grid;gap:9px;padding:16px}.cl-card .sub{margin:0;overflow-wrap:anywhere}
 .cl-h{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;padding:2px 0}
 .cl-form{border-top:1px solid var(--line);padding-top:12px}
+.cl-move,.cl-pass{margin:6px 0}
+.cl-bulk{display:grid;gap:8px;margin:12px 0}.cl-bulk .sub{margin:0}
 .cl-gap{margin-bottom:18px}.cl-top{margin-top:14px}
 .cl-code{margin-top:12px;padding:12px;border:1px dashed var(--line-hi);border-radius:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .cl-code code{font-size:18px;letter-spacing:2px}

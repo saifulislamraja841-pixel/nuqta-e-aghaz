@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261203k"><link rel="stylesheet" href="assets/app.css?v=20261203k"><link rel="stylesheet" href="assets/mobile.css?v=20261203k">
+<link rel="stylesheet" href="assets/style.css?v=20261203k"><link rel="stylesheet" href="assets/app.css?v=20261203p"><link rel="stylesheet" href="assets/mobile.css?v=20261203k">
 </head>
 <body class="app">
 <div class="aurora"></div><div class="grain"></div>
@@ -102,17 +102,22 @@
         <form class="inline cl-top" id="chAdd"><input class="input" id="chName" placeholder="New team member's name" maxlength="40" required style="max-width:260px"><button class="btn btn-primary btn-sm">Add member</button></form></div>
       <div class="row r-1-1">
         <div class="panel"><h3>Assign people to call</h3><div class="sub">Shared equally between the ticked members. Nobody is given to two callers.</div>
-          <form id="chAssign"><div class="field"><label>List</label><select class="select" id="chList"></select></div><div class="field"><label>Team members</label><div class="inline" id="chWho"></div></div>
-            <div class="field"><label>How many people</label><input class="input" id="chNum" type="number" min="1" max="500" value="30" required></div><button class="btn btn-primary btn-block">Assign</button></form>
-          <form class="inline cl-top" id="chMove"><select class="select" id="chFrom" style="width:auto"></select><select class="select" id="chTo" style="width:auto"></select><button class="btn btn-ghost btn-sm">Move unfinished calls</button></form></div>
+          <form id="chAssign"><div class="field"><label>List</label><select class="select" id="chList"></select></div>
+            <div class="field"><label>Filter</label><div class="inline"><select class="select" id="chPay" style="width:auto" aria-label="Payment"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="all">Paid and unpaid</option></select><select class="select" id="chLevel" style="width:auto" aria-label="Ambassador activity"></select></div></div><div class="field"><label>Team members</label><div class="inline" id="chWho"></div></div>
+            <div class="field"><label>How many people</label><input class="input" id="chNum" type="number" min="1" max="500" value="30" required></div><div class="sub" id="chAvail"></div><button class="btn btn-primary btn-block">Assign</button></form>
+          </div>
         <div class="panel"><h3>Latest responses</h3><div class="sub">Each person's most recent answer</div><div id="chReasons"></div></div>
       </div>
+      <div class="panel cl-gap"><h3>Who has which calls</h3><div class="sub">Unfinished / all assigned, by list and competition. Someone in two competitions is counted in both columns, once in the total.</div><div class="tbl-wrap"><table class="t" id="chAreas"></table></div></div>
       <div class="panel cl-gap"><div class="panel-head"><div><h3>Calls per hour</h3></div><select class="select" id="chDay" style="width:auto" aria-label="Day"></select></div><div class="tbl-wrap"><table class="t" id="chHours"></table></div>
         <h3 class="cl-top">Calls per day</h3><div class="tbl-wrap"><table class="t" id="chDays"></table></div></div>
       <div class="panel"><div class="panel-head"><div><h3>Everyone assigned</h3><div class="sub" id="chCount"></div></div>
           <div class="inline"><select class="select" id="chFCaller" style="width:auto" aria-label="Caller"></select><select class="select" id="chFList" style="width:auto" aria-label="List"></select>
           <select class="select" id="chFState" style="width:auto" aria-label="Status"><option value="">Any status</option><option value="new">Not called yet</option><option value="Follow up">Follow up</option><option value="over">Overdue</option><option>Confirmed</option><option>Cancelled</option><option>Done</option></select>
+          <select class="select" id="chFPay" style="width:auto" aria-label="Payment"></select><select class="select" id="chFLevel" style="width:auto" aria-label="Ambassador activity"></select>
           <input class="input" id="chQ" placeholder="Search name or phone" style="max-width:200px"></div></div>
+        <form id="chBulk" class="cl-bulk"><b>Transfer or release</b><div class="sub">Tick people in the table, or tick nobody to use everyone matching the filters above. Tick one or more members to share them equally. Unfinished calls only.</div>
+          <div class="inline" id="chToWho"></div><div class="inline"><input class="input" id="chBNum" type="number" min="1" placeholder="How many (all)" aria-label="How many" style="max-width:160px"><button class="btn btn-primary btn-sm" id="chBMove">Transfer</button><button type="button" class="btn btn-ghost btn-sm" id="chBFree">Release</button></div></form>
         <div class="tbl-wrap"><table class="t" id="chTasks"></table></div></div>
     </section>
 
@@ -177,11 +182,11 @@
 </div>
 
 <script src="config.js?v=20261203k"></script>
-<script src="assets/core.js?v=20261203k"></script>
+<script src="assets/core.js?v=20261203p"></script>
 <script src="assets/scan.js?v=20261203k"></script>
 <script src="assets/payments.js?v=20261203k"></script>
-<script src="assets/calls.js?v=20261203m"></script>
-<script src="assets/callhead.js?v=20261203m"></script>
+<script src="assets/calls.js?v=20261203p"></script>
+<script src="assets/callhead.js?v=20261203p"></script>
 <script>
 (function(){
   const N = Nuqta; let REGS; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;

@@ -519,18 +519,20 @@
   const demoLists = { ambassador: "Ambassadors", talent: "Talent Award", competitions: "Competitions", main: "Main event (not paid)" };
   function callsDemo(p) {
     const d = callDemo();
-    if (p.action === "callHead") return { ok: true, generatedAt: new Date().toISOString(), lists: demoLists, pool: d.pool, team: d.team, tasks: d.tasks, log: d.log };
+    d.tasks.forEach((t, i) => { if (t.paid === undefined) { t.paid = i % 3 === 2; if (t.list === "ambassador") { t.refs = 6; t.level = "pro"; } } });
+    if (p.action === "callHead") return { ok: true, generatedAt: new Date().toISOString(), lists: demoLists, pool: d.pool, avail: { ambassador: { "unpaid|pro": 5, "unpaid|inactive": 30, "paid|active": 5 }, talent: { "unpaid|": 80 }, competitions: { "unpaid|": 60 } }, team: d.team, tasks: d.tasks, log: d.log, competitions: ["Qirat", "Naat", "Urdu Debate"] };
     if (p.action === "addCaller") { const c = { id: "C" + (d.team.length + 1), name: p.name, code: "DEMONEW" + (d.team.length + 1), active: true }; d.team.push(c); return { ok: true, id: c.id, code: c.code }; }
     if (p.action === "setCaller") { const c = d.team.find(x => x.id === p.id); if (p.change === "code") c.code += "X"; else c.active = p.change === "on"; return { ok: true, code: c.code }; }
     if (p.action === "assignCalls") { const n = Math.min(+p.count, d.pool[p.list], 6); for (let i = 0; i < n; i++) d.tasks.push({ id: p.list + "|3110000" + d.tasks.length, list: p.list, name: "Student " + (d.tasks.length + 1), phone: "0311000000" + i, info: "", caller: p.callers[i % p.callers.length], status: "Follow up", next: "", result: "", response: "", note: "", last: "", calls: 0 }); d.pool[p.list] -= n; return { ok: true, assigned: n }; }
-    if (p.action === "moveCalls") { let n = 0; d.tasks.forEach(t => { if (t.caller === p.from && t.status === "Follow up") { t.caller = p.to; n++; } }); return { ok: true, moved: n }; }
+    if (p.action === "moveCalls" || p.action === "transferCalls") { const to = [].concat(p.to); let n = 0; d.tasks.forEach(t => { if (t.status === "Follow up" && (p.ids ? p.ids.includes(t.id) : t.caller === p.from && (!p.list || t.list === p.list) && !(+p.count && n >= +p.count))) { t.caller = to[0] === "release" ? "" : to[n % to.length]; n++; } }); return { ok: true, moved: n }; }
     const c = d.team.find(x => x.code === p.code && x.active); if (!c) return { ok: false, auth: true, message: "Wrong code. Ask your head for your calling code." };
-    if (p.action === "myCalls") { const tasks = d.tasks.filter(t => t.caller === c.id); return { ok: true, name: c.name, id: c.id, lists: demoLists, tasks: tasks.map(t => ({ ...t })), history: d.log.filter(l => tasks.some(t => t.id === l.task)), made: d.log.filter(l => l.callerId === c.id).map(l => l.at) }; }
+    if (p.action === "myCalls") { const tasks = d.tasks.filter(t => t.caller === c.id); return { ok: true, name: c.name, id: c.id, team: d.team.filter(x => x.active && x.id !== c.id), lists: demoLists, tasks: tasks.map(t => ({ ...t })), history: d.log.filter(l => tasks.some(t => t.id === l.task)), made: d.log.filter(l => l.callerId === c.id).map(l => l.at) }; }
+    if (p.action === "passCall") { d.tasks.find(x => x.id === p.task).caller = p.to === "release" ? "" : p.to; return { ok: true }; }
     const t = d.tasks.find(x => x.id === p.task), now = new Date().toISOString(); Object.assign(t, { status: p.status, next: p.next, result: p.result, response: p.response, note: p.note, last: now, calls: t.calls + 1 });
     const e = { at: now, callerId: c.id, caller: c.name, task: t.id, list: t.list, name: t.name, phone: t.phone, result: p.result, response: p.response, note: p.note, next: p.next, status: p.status }; d.log.push(e); return { ok: true, task: { ...t }, entry: e };
   }
   N.demoPost = async (p) => {
-    if (/^(callHead|addCaller|setCaller|assignCalls|moveCalls|myCalls|logCall)$/.test(p.action)) return callsDemo(p);
+    if (/^(callHead|addCaller|setCaller|assignCalls|moveCalls|transferCalls|myCalls|logCall|passCall)$/.test(p.action)) return callsDemo(p);
     if (p.action === "registrations") return N.demoRegs();
     if (p.action === "confirmPayment" || p.action === "setPayment" || p.action === "resendTicket") {
       const x = regDemo().find((r) => r.id === p.id), old = x.payment || {};
