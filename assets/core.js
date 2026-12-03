@@ -457,7 +457,7 @@
         profile: { name: isAmb ? me.name : "Ayesha Raza", email, university: isAmb ? me.university : "UET Lahore" },
         roles: {
           main: { registered: true, ts: new Date(Date.now() - 5 * 864e5).toISOString() },
-          ambassador: isAmb ? { code: me.code, referrals: { main: me.main, competitions: me.competitions, talent: me.talent, total: me.total }, rank: 7, of: lb.length } : null,
+          ambassador: isAmb ? { students: [["Bilal Ahmed", "Pending", ""], ["Hamza Khan", "Rejected", "Amount is short"], ["Sara Malik", "Confirmed", ""]].map(([name, status, reason], i) => ({ name, status, reason, phone: "0300123450" + i, university: "UET Lahore", forms: ["Main event"], ts: "" })), code: me.code, referrals: { main: me.main, competitions: me.competitions, talent: me.talent, total: me.total }, rank: 7, of: lb.length } : null,
           competitions: ["Urdu Debate", "Calligraphy"], talent: { applied: !isAmb }, stall: null,
         },
         announcements: demoAnnouncements().filter((a) => ["all", "attendees", "competitors", isAmb ? "ambassadors" : "talent"].includes(a.audience)),

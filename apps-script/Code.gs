@@ -562,10 +562,11 @@ function changePassword_(token, pass) {
   const bad = checkNewPassword_(pass);
   if (bad) return { ok: false, message: bad };
   const acct = findAccount_(email) || {};
+  if (acct.code && !strongToken_(token)) return { ok: false, message: "For your students' safety, sign out and use Forgot password to set a new password." };
   if (!setPassword_(email, String(pass))) return { ok: false, message: "We couldn't update your password. Please message us on WhatsApp." };
   return { ok: true, username: acct.code || email };
 }
-function portalWithToken_(email) { const r = portalData_(email); return r.ok ? Object.assign(r, { token: token_(email) }) : r; }
+function portalWithToken_(email) { const r = portalData_(email, true); return r.ok ? Object.assign(r, { token: token_(email, true) }) : r; }
 function secret_() {
   const pr = PropertiesService.getScriptProperties();
   let s = pr.getProperty("TOKEN_SECRET");
@@ -573,13 +574,39 @@ function secret_() {
   return s;
 }
 function sign_(txt) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(txt, secret_())).replace(/=+$/, ""); }
-function token_(email) { const body = Utilities.base64EncodeWebSafe(email + "|" + (Date.now() + 14 * 864e5)).replace(/=+$/, ""); return body + "." + sign_(body); }
+/* strong = signed in with a password or an emailed code, not just email + phone digits */
+function token_(email, strong) { const body = Utilities.base64EncodeWebSafe(email + "|" + (Date.now() + 14 * 864e5) + (strong ? "|s" : "")).replace(/=+$/, ""); return body + "." + sign_(body); }
 function fromToken_(t) {
   const [body, sig] = String(t || "").split(".");
   if (!body || sig !== sign_(body)) return "";
   const pad = body + "===".slice((body.length + 3) % 4);
   const [email, exp] = Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString().split("|");
   return Number(exp) > Date.now() ? email : "";
+}
+function strongToken_(t) {
+  if (!fromToken_(t)) return false;
+  const body = String(t).split(".")[0], pad = body + "===".slice((body.length + 3) % 4);
+  return Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString().split("|")[2] === "s";
+}
+/* Did they type THIS code? NEA07, nea-7 and 7 count; another prefix such as CS7 does not */
+function usedCode_(typed, code) {
+  const part = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").match(/^([A-Z]*?)0*(\d+)$/), t = part(typed), c = part(code);
+  return !!(t && c && t[2] === c[2] && (!t[1] || t[1] === c[1]));
+}
+/* An ambassador's students: everyone who typed their code, with the payment status */
+function referred_(code) {
+  const key = refKey_(code), pay = payRows_(), people = {};
+  if (!key) return [];
+  [["main", "Main event"], ["competitions", "Competition"], ["talent", "Talent award"]].forEach(a => readTab_(a[0]).forEach(r => {
+    if (!r.ref || !usedCode_(r.ref, code)) return;
+    const id = r.email || (r.phone ? "p:" + r.phone.slice(-10) : ""), k = id || "n:" + r.name + r.ts;
+    const x = pay[id], status = x && (x.status === "Confirmed" || x.status === "Rejected") ? x.status : "Pending";
+    const p = people[k] || (people[k] = { name: "", phone: "", university: "", forms: [], ts: "", status, reason: status === "Rejected" ? x.note : "" });
+    p.name = p.name || r.name; p.phone = p.phone || r.phone; p.university = p.university || r.uni;
+    if (p.forms.indexOf(a[1]) < 0) p.forms.push(a[1]);
+    const ts = iso_(r.ts); if (ts > p.ts) p.ts = ts;
+  }));
+  return Object.keys(people).map(k => people[k]).sort((a, b) => b.ts.localeCompare(a.ts));
 }
 function portal_(email, phone4) {
   email = String(email || "").trim().toLowerCase(); phone4 = String(phone4 || "").replace(/\D/g, "");
@@ -589,7 +616,7 @@ function portal_(email, phone4) {
   if (!mine.some(r => r.phone && r.phone.slice(-4) === phone4)) return { ok: false, message: "Those phone digits don't match our records." };
   return portalData_(email);
 }
-function portalData_(email) {
+function portalData_(email, strong) {
   const D = {}; Object.keys(TABS).forEach(k => (D[k] = readTab_(k).filter(r => r.email === email)));
   const mine = [].concat(D.main, D.ambassador, D.competitions, D.talent, D.stall);
   if (!mine.length) return { ok: false, message: "No registration found for this account." };
@@ -600,6 +627,7 @@ function portalData_(email) {
     ambassador = { code: D.ambassador[0].code, rank: a && a.total > 0 ? i + 1 : null, of: s.leaderboard.length,
       referrals: a ? { main: a.main, competitions: a.competitions, talent: a.talent, total: a.total } : { main: 0, competitions: 0, talent: 0, total: 0 } };
   }
+  if (ambassador) ambassador.students = strong ? referred_(ambassador.code) : null;      // phone numbers: password sign-in only
   const comps = []; D.competitions.forEach(r => compsOf_(r.comp).forEach(c => comps.indexOf(c) < 0 && comps.push(c)));
   const roles = {
     main: { registered: D.main.length > 0, ts: D.main[0] ? D.main[0].ts : null },
@@ -1300,7 +1328,7 @@ function doGet(e) {
       if (p.token) {
         const em = fromToken_(p.token);
         if (em) logActivity_(em, "visit", p.via);
-        return json_(em ? portalData_(em) : { ok: false, expired: true, message: "Please sign in again." });
+        return json_(em ? portalData_(em, strongToken_(p.token)) : { ok: false, expired: true, message: "Please sign in again." });
       }
       return json_(portal_(p.email, p.phone4));
     }

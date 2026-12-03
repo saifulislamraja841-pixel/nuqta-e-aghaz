@@ -64,5 +64,8 @@ Files: `manifest.webmanifest` (name, icons), `sw.js` (offline cache; change `VER
 - The full leaderboard is only in the team dashboard (admin key).
 - `.git`, `apps-script/` and `*.md` are blocked by the web server.
 
+### Ambassadors: My students
+An ambassador's portal lists everyone who typed their code, as Confirmed, Pending or Rejected, with WhatsApp and Call buttons. It appears only after signing in with the ambassador password or an emailed reset code (not email + phone digits), because it shows phone numbers. Codes typed wrongly (for example a person's name) appear in nobody's list.
+
 ### Reading amounts from screenshots
 On **Registrations & payments** press **Read amounts**. The browser reads each payment screenshot (nothing goes to an outside service) and shows the amount and transaction ID on the row; **Confirm** then uses that amount. **⚠ Check amount** lists readings that differ from the fee, could not be read, or share a transaction ID. Type a transaction ID (or its last digits) in the search box to find it; **⚠ Duplicate TID** lists people who share one, side by side. Readings are saved in that browser only. A reading can be wrong and a screenshot can be fake: check that the money arrived. The reader lives in `assets/vendor/ocr/` (Tesseract.js, Apache 2.0).

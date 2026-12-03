@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261203g"><link rel="stylesheet" href="assets/app.css?v=20261203g"><link rel="stylesheet" href="assets/mobile.css?v=20261203g">
+<link rel="stylesheet" href="assets/style.css?v=20261203h"><link rel="stylesheet" href="assets/app.css?v=20261203h"><link rel="stylesheet" href="assets/mobile.css?v=20261203h">
 </head>
 <body class="app">
 <div class="aurora"></div><canvas id="dots"></canvas><div class="grain"></div>
@@ -73,6 +73,8 @@
 
   <div class="row r-1-1" id="mid"></div>
 
+  <div class="panel" id="students" style="margin-bottom:18px" hidden></div>
+
   <div class="row r-1-2" id="contact">
     <form class="panel" id="msgForm">
       <h3>Ask the team</h3><div class="sub">Send a question, a photo, a voice note or a file (PDF, Word, Excel…). The team's reply will appear here in your portal.</div>
@@ -96,14 +98,16 @@
   </div>
 </div>
 
-<script src="config.js?v=20261203g"></script>
-<script src="assets/core.js?v=20261203g"></script>
-<script src="assets/vendor/qrcode.js?v=20261203g"></script>
+<script src="config.js?v=20261203h"></script>
+<script src="assets/core.js?v=20261203h"></script>
+<script src="assets/vendor/qrcode.js?v=20261203h"></script>
+<script src="assets/students.js?v=20261203h"></script>
 <script>
 (function(){
   const N = Nuqta, C = N.C; let CRED = N.store.get("nuqta_portal") || N.session.get("nuqta_portal");   // stays signed in (token lasts 14 days)
   if (CRED && !CRED.token) CRED = null;   // old email + phone sessions: sign in again
   N.hydrateIcons(); N.dots();
+  const showStudents = NuqtaStudents();
   if (N.isDemo()) N.$("#loginHint").innerHTML = 'Demo mode: try <b>NEA07</b> or <b>student@demo.pk</b> with any password.';
 
   async function load(){
@@ -234,6 +238,7 @@
       amb = `<div class="panel"><h3>Become a campus ambassador</h3><div class="sub">Earn up to PKR 10,000, a Certificate of Excellence and awards by bringing your campus to Nuqta-e-Aghaz.</div><a class="btn btn-primary" href="#" data-form="ambassador">Apply as Ambassador</a></div>`;
     }
     N.$("#mid").innerHTML = `<div class="panel"><h3>Your registrations</h3><div class="sub">What you've signed up for</div><div class="reg">${regs.join("")}</div></div>${amb}`;
+    showStudents(R.ambassador, P.name);
     const c = N.$("#cpy"); c && c.addEventListener("click", ()=>N.copy(N.$("#refLink").value));
 
     const list = [...(d.announcements||[])].sort((a,b)=>(b.pinned-a.pinned)||(new Date(b.ts)-new Date(a.ts)));

@@ -3,12 +3,12 @@
    - Styles, scripts, images: served from the saved copy and refreshed in the background.
    - Google (Apps Script, Forms) and other sites: never cached, always live.
    Change VERSION whenever you deploy big changes, to clear old saved copies. */
-const VERSION = "nuqta-app-20261203g";
+const VERSION = "nuqta-app-20261203h";
 const SHELL = [
   "/app.html", "/index.html", "/portal.html", "/install.html", "/offline.html",
   "/about.html", "/competitions.html", "/talent.html", "/ambassadors.html", "/stalls.html", "/sponsors.html", "/faq.html",
   "/config.js", "/assets/core.js", "/assets/site.js", "/assets/style.css", "/assets/app.css", "/assets/mobile.css",
-  "/assets/logo.png", "/assets/logo-full.png", "/assets/favicon.png", "/assets/app/icon-192.png", "/assets/app/apple-touch-icon.png",
+  "/assets/students.js", "/assets/logo.png", "/assets/logo-full.png", "/assets/favicon.png", "/assets/app/icon-192.png", "/assets/app/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (e) => {
