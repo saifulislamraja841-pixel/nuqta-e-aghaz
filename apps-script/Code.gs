@@ -222,20 +222,63 @@ function sendParticipantEmail_(to, name, pass, forms) {
   } catch (err) { Logger.log("Email failed: " + err); return false; }
 }
 
-/* -------------------- SENDING EMAIL: Gmail first, Brevo when Gmail's daily limit is used up -------------------- */
+/* -------------------- SENDING EMAIL: Hostinger mailbox first, then Gmail, then Brevo -------------------- */
+/* Hostinger is optional. To switch it on: Project Settings → Script properties → add HOSTINGER_MAIL_TOKEN
+   (hPanel → Emails → your domain → Agentic Mail → API access). The token is never written in this file. */
 /* Brevo is optional. To switch it on: Project Settings → Script properties → add BREVO_KEY (your Brevo API key)
    and BREVO_SENDER (the sender email verified in Brevo). The key is never written in this file. */
 const BREVO_DAILY = 300;
+const HOSTINGER_DAILY = 900;       // Starter Business Email allows 1000 a day, received mail included
+const HOSTINGER_API = "https://api.mail.hostinger.com/api/v1/";
+function hostinger_() { return String(PropertiesService.getScriptProperties().getProperty("HOSTINGER_MAIL_TOKEN") || "").trim(); }
+function count_(key) {
+  const v = String(PropertiesService.getScriptProperties().getProperty(key) || "").split(":");
+  return v[0] === new Date().toISOString().slice(0, 10) ? Number(v[1]) || 0 : 0;
+}
+function counted_(key) { PropertiesService.getScriptProperties().setProperty(key, new Date().toISOString().slice(0, 10) + ":" + (count_(key) + 1)); }
+/* The mailbox the token belongs to (remembered for this token only) */
+function mailbox_(token) {
+  const pr = PropertiesService.getScriptProperties(), saved = String(pr.getProperty("HOSTINGER_MAILBOX") || "").split(":");
+  const mark = token.slice(-6);
+  if (saved[0] === mark && saved[1]) return { id: saved[1], address: saved[2] };
+  const res = UrlFetchApp.fetch(HOSTINGER_API + "me", { headers: { Authorization: "Bearer " + token }, muteHttpExceptions: true });
+  if (res.getResponseCode() >= 300) throw new Error("Hostinger " + res.getResponseCode() + ": " + res.getContentText().slice(0, 300));
+  const list = JSON.parse(res.getContentText()).data.mailboxes, want = String(pr.getProperty("HOSTINGER_SENDER") || "").trim().toLowerCase();
+  const box = list.filter(x => !want || String(x.address).toLowerCase() === want)[0];
+  if (!box) throw new Error("Hostinger: no mailbox for this token");
+  pr.setProperty("HOSTINGER_MAILBOX", mark + ":" + box.resourceId + ":" + box.address);
+  return { id: box.resourceId, address: box.address };
+}
+function hostingerSend_(token, m) {
+  const body = { to: [String(m.to).trim()], displayName: m.name || "Nuqta-e-Aghaz", subject: m.subject };
+  if (m.htmlBody) body.html = m.htmlBody; else body.text = m.body;
+  if (m.inlineImages && m.inlineImages.qr) body.attachments = [{ filename: "ticket.png", contentType: "image/png", cid: "qr", encoding: "base64", content: Utilities.base64Encode(m.inlineImages.qr.getBytes()) }];
+  const res = UrlFetchApp.fetch(HOSTINGER_API + "mailboxes/" + mailbox_(token).id + "/send", { method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + token }, payload: JSON.stringify(body), muteHttpExceptions: true });
+  if (res.getResponseCode() >= 300) throw new Error("Hostinger " + res.getResponseCode() + ": " + res.getContentText().slice(0, 300));
+  counted_("HOSTINGER_COUNT");
+}
+/* Run once from the editor after adding HOSTINGER_MAIL_TOKEN: a test email is sent from the mailbox to itself. */
+function testHostinger() {
+  const t = hostinger_();
+  if (!t) return Logger.log("Add HOSTINGER_MAIL_TOKEN in Project Settings, Script properties, first.");
+  const box = mailbox_(t);
+  hostingerSend_(t, { to: box.address, subject: "Nuqta-e-Aghaz: Hostinger email is connected", body: "This test was sent from your website system." });
+  Logger.log("Sent from and to " + box.address);
+}
 function brevo_() {
   const pr = PropertiesService.getScriptProperties(), key = String(pr.getProperty("BREVO_KEY") || "").trim(), from = String(pr.getProperty("BREVO_SENDER") || "").trim();
   return key && from ? { key, from } : null;
 }
-function brevoUsed_() {
-  const v = String(PropertiesService.getScriptProperties().getProperty("BREVO_COUNT") || "").split(":");
-  return v[0] === new Date().toISOString().slice(0, 10) ? Number(v[1]) || 0 : 0;
+function mailLeft_() {
+  return MailApp.getRemainingDailyQuota() + (brevo_() ? Math.max(0, BREVO_DAILY - count_("BREVO_COUNT")) : 0) +
+    (hostinger_() ? Math.max(0, HOSTINGER_DAILY - count_("HOSTINGER_COUNT")) : 0);
 }
-function mailLeft_() { return MailApp.getRemainingDailyQuota() + (brevo_() ? Math.max(0, BREVO_DAILY - brevoUsed_()) : 0); }
+/* If Hostinger is switched off, full or refuses an email, it goes through Gmail, then Brevo. */
 function mail_(m) {
+  const t = hostinger_();
+  if (t && count_("HOSTINGER_COUNT") < HOSTINGER_DAILY) {
+    try { return hostingerSend_(t, m); } catch (e) { Logger.log("Hostinger email failed: " + e); }
+  }
   const b = MailApp.getRemainingDailyQuota() > 0 ? null : brevo_();
   if (!b) return MailApp.sendEmail(m);
   brevoSend_(b, m);
@@ -249,7 +292,7 @@ function brevoSend_(b, m) {
   }
   const res = UrlFetchApp.fetch("https://api.brevo.com/v3/smtp/email", { method: "post", contentType: "application/json", headers: { "api-key": b.key }, payload: JSON.stringify(body), muteHttpExceptions: true });
   if (res.getResponseCode() >= 300) throw new Error("Brevo " + res.getResponseCode() + ": " + res.getContentText().slice(0, 300));
-  PropertiesService.getScriptProperties().setProperty("BREVO_COUNT", new Date().toISOString().slice(0, 10) + ":" + (brevoUsed_() + 1));
+  counted_("BREVO_COUNT");
 }
 /* Run once from the editor after adding the two properties: a test email goes to your sender address through Brevo. */
 function testBrevo() {

@@ -75,3 +75,6 @@ Dashboard → **Calling team** (admin key): add members (each gets a calling cod
 
 ### Brevo email backup (optional)
 Gmail sends about 100 automatic emails a day. When that is used up, the script can send through Brevo (free plan: 300 a day). In Brevo: verify a sender email and create an API key. In Apps Script: **Project Settings → Script properties**, add `BREVO_KEY` and `BREVO_SENDER`. Run `testBrevo` once. Never put the key in a file.
+
+### Hostinger email (optional, used first)
+Needs a Hostinger Email mailbox on the domain (DNS records for the domain must be added). In hPanel: **Emails → your domain → Agentic Mail → API access**, create a token that can send. In Apps Script **Script properties** add `HOSTINGER_MAIL_TOKEN` (and `HOSTINGER_SENDER` if the token covers several mailboxes). Run `testHostinger` once. If Hostinger refuses an email, Gmail and then Brevo are used.
