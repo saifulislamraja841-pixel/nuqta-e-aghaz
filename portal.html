@@ -113,6 +113,7 @@
   async function load(){
     const d = await N.api("portal", CRED);
     if (!d.ok) throw new Error(d.message || "We couldn't find a registration with these details.");
+    if (d.token && CRED) { CRED.token = d.token; N.store.set("nuqta_portal", CRED); }   // stay signed in
     render(d);
   }
   /* Ask the browser / phone to save the password (Chrome, Edge, Android). Safari and iPhone offer to

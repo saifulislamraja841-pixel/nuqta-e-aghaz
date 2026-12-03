@@ -574,6 +574,8 @@ function secret_() {
   return s;
 }
 function sign_(txt) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(txt, secret_())).replace(/=+$/, ""); }
+/* Sessions opened before the "My students" update (3 Dec 2026, 8:45 AM) keep full access until they expire (14 days) */
+const KEEP_SIGNED_IN_BEFORE = Date.parse("2026-12-03T08:45:00+05:00") + 14 * 864e5;
 /* strong = signed in with a password or an emailed code, not just email + phone digits */
 function token_(email, strong) { const body = Utilities.base64EncodeWebSafe(email + "|" + (Date.now() + 14 * 864e5) + (strong ? "|s" : "")).replace(/=+$/, ""); return body + "." + sign_(body); }
 function fromToken_(t) {
@@ -583,11 +585,13 @@ function fromToken_(t) {
   const [email, exp] = Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString().split("|");
   return Number(exp) > Date.now() ? email : "";
 }
-function strongToken_(t) {
-  if (!fromToken_(t)) return false;
+function tokenParts_(t) {
+  if (!fromToken_(t)) return [];
   const body = String(t).split(".")[0], pad = body + "===".slice((body.length + 3) % 4);
-  return Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString().split("|")[2] === "s";
+  return Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString().split("|");
 }
+const passwordToken_ = t => tokenParts_(t)[2] === "s";
+function strongToken_(t) { return passwordToken_(t) || Number(tokenParts_(t)[1]) < KEEP_SIGNED_IN_BEFORE; }      // nobody already signed in has to sign out
 /* Did they type THIS code? NEA07, nea-7 and 7 count; another prefix such as CS7 does not */
 function usedCode_(typed, code) {
   const part = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").match(/^([A-Z]*?)0*(\d+)$/), t = part(typed), c = part(code);
@@ -1328,7 +1332,10 @@ function doGet(e) {
       if (p.token) {
         const em = fromToken_(p.token);
         if (em) logActivity_(em, "visit", p.via);
-        return json_(em ? portalData_(em, strongToken_(p.token)) : { ok: false, expired: true, message: "Please sign in again." });
+        if (!em) return json_({ ok: false, expired: true, message: "Please sign in again." });
+        const r = portalData_(em, strongToken_(p.token));
+        if (r.ok && passwordToken_(p.token)) r.token = token_(em, true);      // password sign-ins renew on every visit
+        return json_(r);
       }
       return json_(portal_(p.email, p.phone4));
     }
