@@ -515,7 +515,7 @@
       const x = regDemo().find((r) => r.id === p.id), old = x.payment || {};
       if (p.action === "confirmPayment") x.payment = { status: "Confirmed", amount: Number(p.amount), method: p.method, note: p.note, ticket: old.ticket || "NQ-DEMO" + (10 + regDemo().indexOf(x)), checkedInAt: "" };
       if (p.action === "setPayment") x.payment = { ...old, status: p.status, note: p.note, ticket: old.ticket || "" };
-      return { ok: true, payment: x.payment, emailed: p.action !== "setPayment" };
+      return { ok: true, payment: x.payment, emailed: p.action !== "setPayment" || p.status === "Rejected" };
     }
     if (p.action === "proof") { if (p.fileId === "demofile1") return { ok: false, message: "The script's Google account cannot open this file." };
       const c = document.createElement("canvas"); c.width = 720; c.height = 1280; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 720, 1280); g.fillStyle = "#111"; g.font = "bold 44px sans-serif"; g.fillText("SAMPLE screenshot", 140, 200); g.fillText("Rs. 1,500", 250, 320);

@@ -743,21 +743,42 @@ function confirmPayment_(id, amount, method, note) {
     return { ok: true, payment: payView_(x), emailed, noEmail: !person.email };
   });
 }
-/* Reject a payment or move it back to pending (cancels the ticket) */
+/* Reject a payment (portal message + email) or move it back to pending (cancels the ticket) */
 function setPayment_(id, status, note) {
   const person = findPerson_(id);
   if (!person) return { ok: false, message: "That registration was not found. Press Refresh and try again." };
   if (["Rejected", "Pending"].indexOf(status) < 0) return { ok: false, message: "Unknown status." };
   return withLock_(() => {
     const x = payRows_()[person.id] || { id: person.id };
-    Object.assign(x, { name: person.name, status, note: String(note || ""), emailSent: "", updatedAt: new Date() });
+    const told = status === "Rejected" && x.status === "Rejected" && x.emailSent;      // never email the same rejection twice
+    Object.assign(x, { name: person.name, status, note: String(note || ""), emailSent: told || "", updatedAt: new Date() });
     savePay_(x);
+    let emailed = false;
     if (person.email) {
-      if (status === "Rejected") notice_(person.email, payRejectTitle_, "Assalam o Alaikum " + (person.name || "") + ". We could not verify your payment" + (note ? ": " + note : "") + ". Please send us your payment proof through Ask the team below.");
-      else { removeNotices_(person.email, [payTitle_, payRejectTitle_]); CacheService.getScriptCache().remove("stats"); }
+      if (status === "Rejected") {
+        if (!told) {
+          notice_(person.email, payRejectTitle_, "Assalam o Alaikum " + (person.name || "") + ". We could not verify your payment" + (note ? ": " + note : "") + ". Please send us your payment proof through Ask the team below.");
+          emailed = sendRejectEmail_(person, x);
+          if (emailed) { x.emailSent = new Date(); savePay_(x); }
+        }
+      } else { removeNotices_(person.email, [payTitle_, payRejectTitle_]); CacheService.getScriptCache().remove("stats"); }
     }
-    return { ok: true, payment: payView_(x) };
+    return { ok: true, payment: payView_(x), emailed, noEmail: !person.email, alreadyTold: !!told };
   });
+}
+function sendRejectEmail_(person, x) {
+  try {
+    if (MailApp.getRemainingDailyQuota() < 1) return false;
+    const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;"), portal = SITE_URL + "portal.html";
+    MailApp.sendEmail({
+      to: person.email, name: "Nuqta-e-Aghaz", subject: "Nuqta-e-Aghaz: we could not verify your payment",
+      htmlBody: "Assalam o Alaikum " + esc(person.name) + ",<br><br>We checked your payment for Nuqta-e-Aghaz and <b>could not verify it</b>, so it is not confirmed yet." +
+        (x.note ? "<br><br>Reason: " + esc(x.note) : "") +
+        "<br><br>Please send a clear screenshot of your payment receipt, showing the amount and transaction ID, through <b>Ask the team</b> in your portal:<br><a href='" + portal + "'>" + portal + "</a>" +
+        "<br><br>— Team Nuqta-e-Aghaz",
+    });
+    return true;
+  } catch (e) { Logger.log("Rejection email failed: " + e); return false; }
 }
 function resendTicket_(id) {
   const person = findPerson_(id), x = person && payRows_()[person.id];

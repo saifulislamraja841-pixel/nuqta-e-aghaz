@@ -1,6 +1,7 @@
 /* Dashboard → Registrations & payments */
 window.NuqtaPayments = function (getKey) {
   const N = Nuqta; let DATA = null, filter = "all", open = "", arm = "";
+  let rowArm = null, armT = 0; const saving = new Set();          // row buttons: second click needed, one save per person
   const st = p => (p.payment && p.payment.status) || "Pending";
   const inside = p => !!(p.payment && p.payment.checkedInAt);
   const F = [["all", "All", () => true], ["Pending", "Not confirmed", p => st(p) === "Pending"], ["Confirmed", "Paid", p => st(p) === "Confirmed"], ["Rejected", "Rejected", p => st(p) === "Rejected"], ["in", "Came", inside]];
@@ -96,6 +97,37 @@ window.NuqtaPayments = function (getKey) {
     const by = N.$("#regSort").value;
     return by === "name" ? (a, b) => a.name.localeCompare(b.name) : by === "old" ? (a, b) => a.ts.localeCompare(b.ts) : (a, b) => b.ts.localeCompare(a.ts);
   }
+  /* Confirm / Reject right on the row */
+  const rowAmount = p => (p.payment && p.payment.amount) || p.expected || 0;
+  function rowButtons(p) {
+    if (saving.has(p.id)) return '<button type="button" class="btn btn-sm btn-ghost" disabled>Saving…</button>';
+    const armed = a => rowArm && rowArm.id === p.id && rowArm.a === a;
+    const btn = (a, cls, text, sure) => `<button type="button" class="btn btn-sm ${armed(a) ? "btn-gold" : cls}" data-row="${a}" data-id="${N.esc(p.id)}">${armed(a) ? sure : text}</button>`;
+    const amt = rowAmount(p) ? " " + N.fmt(rowAmount(p)) : "";
+    return (st(p) !== "Confirmed" ? btn("ok", "btn-primary", "✓ Confirm" + amt, "Sure? Confirm" + amt) : "") +
+      (st(p) !== "Rejected" ? btn("no", "btn-ghost btn-no", "✕ Reject", "Sure? Reject") : "");
+  }
+  const emailNote = r => r.emailed ? " · email sent" : r.noEmail ? " · no email address" : r.alreadyTold ? " · already emailed" : " · EMAIL NOT SENT";
+  const confirmNote = r => r.emailed ? " · email sent" : r.noEmail ? " · no email address" : " · no new email sent (use Resend email if needed)";
+  function disarm() { clearTimeout(armT); rowArm = null; }
+  async function rowAction(id, a) {
+    const p = DATA.people.find(x => x.id === id); if (!p || saving.has(id)) return;
+    if (a === "ok" && !rowAmount(p)) { openDetail(id); return N.toast("No fee is set for this person. Enter the amount here."); }
+    if (!rowArm || rowArm.id !== id || rowArm.a !== a) {
+      disarm(); rowArm = { id, a, at: Date.now() }; armT = setTimeout(() => { rowArm = null; render(); }, 5000); return render();
+    }
+    if (Date.now() - rowArm.at < 400) return;                      // an accidental double-click is not a yes
+    disarm(); saving.add(id); render();
+    const y = p.payment || {};
+    try {
+      const r = await call(a === "ok" ? { action: "confirmPayment", id, amount: rowAmount(p), method: y.method || "", note: "" } : { action: "setPayment", id, status: "Rejected", note: "" });
+      DATA.people.find(x => x.id === id).payment = r.payment;
+      N.toast((p.name || p.email) + (a === "ok" ? ": payment confirmed" + confirmNote(r) : ": rejected" + emailNote(r)));
+    } catch (err) { N.toast((p.name || p.email) + ": " + err.message); }
+    saving.delete(id); render(); if (open === id) detail();
+  }
+  function openDetail(id) { open = id; arm = ""; detail(); N.$("#regDetail").scrollIntoView({ behavior: "smooth" }); }
+
   function render() {
     if (!DATA) return;
     const all = DATA.people, paid = all.filter(p => st(p) === "Confirmed"), pend = all.filter(p => st(p) === "Pending").length;
@@ -107,11 +139,13 @@ window.NuqtaPayments = function (getKey) {
     N.$("#regFilter").innerHTML = F.map(([k, l, f]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l} <span>${N.fmt(base.filter(f).length)}</span></button>`).join("");
     const rows = list(), shown = rows.slice(0, 300);
     N.$("#regCount").textContent = N.fmt(rows.length) + " people" + (rows.length > shown.length ? " · showing 300, search to find others" : "") + " · Gmail emails left today: " + DATA.quota;
-    N.$("#regTable").innerHTML = `<thead><tr><th>Name</th><th>Registered</th><th>Phone</th><th>University</th><th>Registered for</th><th>Referral</th><th class="num">Due</th><th>Payment</th><th></th></tr></thead><tbody>` +
-      (shown.map(p => `<tr><td>${N.esc(p.name || "(no name)")}<small>${N.esc(p.email)}</small></td><td style="white-space:nowrap">${when(p.ts)}</td><td>${p.phone ? `<a href="https://wa.me/${wa(p.phone)}" target="_blank" rel="noopener">${N.esc(p.phone)}</a>` : ""}</td>
+    N.$("#regTable").innerHTML = `<thead><tr><th>Name</th><th>Payment</th><th>Registered</th><th>Phone</th><th>University</th><th>Registered for</th><th>Referral</th><th class="num">Due</th></tr></thead><tbody>` +
+      (shown.map(p => `<tr><td class="reg-name">${N.esc(p.name || "(no name)")}<small>${N.esc(p.email)}</small></td>
+      <td class="reg-pay">${badge(p)}${p.payment && p.payment.ticket && st(p) === "Confirmed" ? ` <small>${N.esc(p.payment.ticket)}</small>` : ""}
+        <div class="reg-btns">${rowButtons(p)}${filesOf(p).length ? shotBtn(p, filesOf(p)[0], payFile(filesOf(p)[0]) ? "📷 Screenshot" : "📎 File") : ""}<button type="button" class="btn btn-sm btn-ghost" data-open="${N.esc(p.id)}">Open</button></div></td>
+      <td style="white-space:nowrap">${when(p.ts)}</td><td>${p.phone ? `<a href="https://wa.me/${wa(p.phone)}" target="_blank" rel="noopener">${N.esc(p.phone)}</a>` : ""}</td>
       <td>${N.esc(p.university)}</td><td>${N.esc(p.types.join(", "))}<small>${N.esc(p.competitions.join(", "))}</small></td><td class="code">${N.esc(p.ref)}${p.ref && !p.refValid ? "<small>unknown code</small>" : ""}</td>
-      <td class="num">${p.expected ? N.fmt(p.expected) : "—"}</td><td>${badge(p)}<small>${N.esc((p.payment && p.payment.ticket && st(p) === "Confirmed") ? p.payment.ticket : "")}</small></td>
-      <td style="white-space:nowrap">${filesOf(p).length ? shotBtn(p, filesOf(p)[0], payFile(filesOf(p)[0]) ? "📷 Screenshot" : "📎 File") + " " : ""}<button class="btn btn-sm btn-ghost" data-open="${N.esc(p.id)}">Open</button></td></tr>`).join("") || '<tr><td colspan="9" class="empty">Nobody here.</td></tr>') + "</tbody>";
+      <td class="num">${p.expected ? N.fmt(p.expected) : "—"}</td></tr>`).join("") || '<tr><td colspan="8" class="empty">Nobody here.</td></tr>') + "</tbody>";
   }
   function detail() {
     const el = N.$("#regDetail"), p = DATA.people.find(x => x.id === open); el.hidden = !p; if (!p) return;
@@ -138,11 +172,11 @@ window.NuqtaPayments = function (getKey) {
     try {
       const r = await call(a === "ok" ? { action: "confirmPayment", id, amount, method, note } : a === "mail" ? { action: "resendTicket", id } : { action: "setPayment", id, status: a === "no" ? "Rejected" : "Pending", note });
       DATA.people.find(x => x.id === id).payment = r.payment;
-      N.toast(a === "ok" ? "Payment confirmed" + (r.emailed ? " · email sent" : r.noEmail ? " · no email address" : " · no new email sent (use Resend email if needed)") : a === "mail" ? "Email sent" : "Saved");
+      N.toast(a === "ok" ? "Payment confirmed" + confirmNote(r) : a === "mail" ? "Email sent" : a === "no" ? "Rejected" + emailNote(r) : "Saved");
     } catch (err) { N.toast(err.message); }
     render(); detail();
   });
-  N.$("#regTable").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (!b) return; open = b.dataset.open; arm = ""; detail(); N.$("#regDetail").scrollIntoView({ behavior: "smooth" }); });
+  N.$("#regTable").addEventListener("click", e => { const r = e.target.closest("[data-row]"); if (r) return rowAction(r.dataset.id, r.dataset.row); const b = e.target.closest("[data-open]"); if (b) openDetail(b.dataset.open); });
   N.$("#regFilter").addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; render(); } });
   N.$("#regSearch").addEventListener("input", render); N.$("#regType").addEventListener("change", render);
   N.$("#regSort").addEventListener("change", render);
