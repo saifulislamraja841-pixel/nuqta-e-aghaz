@@ -21,7 +21,12 @@ window.NuqtaPayments = function (getKey) {
   function list(ignoreStatus) {
     const q = N.$("#regSearch").value.toLowerCase().trim(), t = N.$("#regType").value, f = F.find(x => x[0] === filter)[2];
     return DATA.people.filter(p => (!t || p.types.includes(t)) && (ignoreStatus || f(p)) &&
-      (!q || [p.name, p.email, p.phone, p.university, p.ref, p.payment && p.payment.ticket].join(" ").toLowerCase().includes(q)));
+      (!q || [p.name, p.email, p.phone, p.university, p.ref, p.payment && p.payment.ticket].join(" ").toLowerCase().includes(q))).sort(order());
+  }
+  /* ts = when the person's latest form was submitted */
+  function order() {
+    const by = N.$("#regSort").value;
+    return by === "name" ? (a, b) => a.name.localeCompare(b.name) : by === "old" ? (a, b) => a.ts.localeCompare(b.ts) : (a, b) => b.ts.localeCompare(a.ts);
   }
   function render() {
     if (!DATA) return;
@@ -34,11 +39,11 @@ window.NuqtaPayments = function (getKey) {
     N.$("#regFilter").innerHTML = F.map(([k, l, f]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l} <span>${N.fmt(base.filter(f).length)}</span></button>`).join("");
     const rows = list(), shown = rows.slice(0, 300);
     N.$("#regCount").textContent = N.fmt(rows.length) + " people" + (rows.length > shown.length ? " · showing 300, search to find others" : "") + " · Gmail emails left today: " + DATA.quota;
-    N.$("#regTable").innerHTML = `<thead><tr><th>Name</th><th>Phone</th><th>University</th><th>Registered for</th><th>Referral</th><th class="num">Due</th><th>Payment</th><th></th></tr></thead><tbody>` +
-      (shown.map(p => `<tr><td>${N.esc(p.name || "(no name)")}<small>${N.esc(p.email)}</small></td><td>${p.phone ? `<a href="https://wa.me/${wa(p.phone)}" target="_blank" rel="noopener">${N.esc(p.phone)}</a>` : ""}</td>
+    N.$("#regTable").innerHTML = `<thead><tr><th>Name</th><th>Registered</th><th>Phone</th><th>University</th><th>Registered for</th><th>Referral</th><th class="num">Due</th><th>Payment</th><th></th></tr></thead><tbody>` +
+      (shown.map(p => `<tr><td>${N.esc(p.name || "(no name)")}<small>${N.esc(p.email)}</small></td><td style="white-space:nowrap">${when(p.ts)}</td><td>${p.phone ? `<a href="https://wa.me/${wa(p.phone)}" target="_blank" rel="noopener">${N.esc(p.phone)}</a>` : ""}</td>
       <td>${N.esc(p.university)}</td><td>${N.esc(p.types.join(", "))}<small>${N.esc(p.competitions.join(", "))}</small></td><td class="code">${N.esc(p.ref)}${p.ref && !p.refValid ? "<small>unknown code</small>" : ""}</td>
       <td class="num">${p.expected ? N.fmt(p.expected) : "—"}</td><td>${badge(p)}<small>${N.esc((p.payment && p.payment.ticket && st(p) === "Confirmed") ? p.payment.ticket : "")}${p.forms.some(f => f.files.length) ? " 📎 file" : ""}</small></td>
-      <td><button class="btn btn-sm btn-ghost" data-open="${N.esc(p.id)}">Open</button></td></tr>`).join("") || '<tr><td colspan="8" class="empty">Nobody here.</td></tr>') + "</tbody>";
+      <td><button class="btn btn-sm btn-ghost" data-open="${N.esc(p.id)}">Open</button></td></tr>`).join("") || '<tr><td colspan="9" class="empty">Nobody here.</td></tr>') + "</tbody>";
   }
   function detail() {
     const el = N.$("#regDetail"), p = DATA.people.find(x => x.id === open); el.hidden = !p; if (!p) return;
@@ -80,11 +85,12 @@ window.NuqtaPayments = function (getKey) {
   N.$("#regTable").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (!b) return; open = b.dataset.open; arm = ""; detail(); N.$("#regDetail").scrollIntoView({ behavior: "smooth" }); });
   N.$("#regFilter").addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; render(); } });
   N.$("#regSearch").addEventListener("input", render); N.$("#regType").addEventListener("change", render);
+  N.$("#regSort").addEventListener("change", render);
   N.$("#regRefresh").addEventListener("click", () => load().then(() => N.toast("Updated")));
   N.$("#regCsv").addEventListener("click", () => {
     if (!DATA) return;
-    const rows = [["Name", "Phone", "Email", "University", "Registered for", "Referral", "Payment", "Amount", "Method", "Ticket", "Came at"],
-      ...list().sort((a, b) => a.name.localeCompare(b.name)).map(p => { const y = p.payment || {}; return [p.name, p.phone, p.email, p.university, p.types.join(" + "), p.ref, st(p), y.amount || "", y.method || "", st(p) === "Confirmed" ? y.ticket : "", when(y.checkedInAt)]; })];
+    const rows = [["Name", "Registered", "Phone", "Email", "University", "Registered for", "Referral", "Payment", "Amount", "Method", "Ticket", "Came at"],
+      ...list().map(p => { const y = p.payment || {}; return [p.name, when(p.ts), p.phone, p.email, p.university, p.types.join(" + "), p.ref, st(p), y.amount || "", y.method || "", st(p) === "Confirmed" ? y.ticket : "", when(y.checkedInAt)]; })];
     const cell = v => { v = String(v == null ? "" : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + rows.map(r => r.map(cell).join(",")).join("\n")], { type: "text/csv" })); a.download = "nuqta-registrations.csv"; a.click();
   });
