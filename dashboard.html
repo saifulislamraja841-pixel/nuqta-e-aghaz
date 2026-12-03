@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261203h"><link rel="stylesheet" href="assets/app.css?v=20261203h"><link rel="stylesheet" href="assets/mobile.css?v=20261203h">
+<link rel="stylesheet" href="assets/style.css?v=20261203i"><link rel="stylesheet" href="assets/app.css?v=20261203i"><link rel="stylesheet" href="assets/mobile.css?v=20261203i">
 </head>
 <body class="app">
 <div class="aurora"></div><div class="grain"></div>
@@ -37,6 +37,7 @@
     <div class="brand"><a href="index.html"><img src="assets/logo.png" alt="Nuqta-e-Aghaz"></a><small>Team dashboard</small></div>
     <a class="tab active" data-view="overview" data-icon="grid">Overview</a>
     <a class="tab" data-view="regs" data-icon="check">Registrations &amp; payments <span class="cnt" id="payBadge"></span></a>
+    <a class="tab" data-view="calls" data-icon="whatsapp">Calling team</a>
     <a class="tab" data-view="ambassadors" data-icon="users">Ambassadors</a>
     <a class="tab" data-view="competitions" data-icon="trophy">Competitions & Awards</a>
     <a class="tab" data-view="announce" data-icon="bell">Announcements</a>
@@ -88,6 +89,31 @@
         <div class="seg act-seg" id="regFilter"></div>
         <div class="tbl-wrap"><table class="t" id="regTable"></table></div>
       </div>
+    </section>
+
+    <!-- CALLING TEAM -->
+    <section class="view" id="v-calls">
+      <div class="topbar"><h1>Calling team</h1><span class="meta" id="chMeta"></span>
+        <a class="btn btn-ghost btn-sm" href="calls.html" target="_blank">Caller page ↗</a>
+        <button class="btn btn-ghost btn-sm" id="chRefresh"><span data-icon="refresh"></span>Refresh</button>
+        <button class="btn btn-ghost btn-sm" id="chCsv"><span data-icon="download"></span>Export CSV</button></div>
+      <div class="kpis" id="chKpis"></div>
+      <div class="panel cl-gap"><h3>Team performance</h3><div class="sub">Most active in the last hour first</div><div class="tbl-wrap"><table class="t" id="chPerf"></table></div><div id="chCode"></div>
+        <form class="inline cl-top" id="chAdd"><input class="input" id="chName" placeholder="New team member's name" maxlength="40" required style="max-width:260px"><button class="btn btn-primary btn-sm">Add member</button></form></div>
+      <div class="row r-1-1">
+        <div class="panel"><h3>Assign people to call</h3><div class="sub">Shared equally between the ticked members. Nobody is given to two callers.</div>
+          <form id="chAssign"><div class="field"><label>List</label><select class="select" id="chList"></select></div><div class="field"><label>Team members</label><div class="inline" id="chWho"></div></div>
+            <div class="field"><label>How many people</label><input class="input" id="chNum" type="number" min="1" max="500" value="30" required></div><button class="btn btn-primary btn-block">Assign</button></form>
+          <form class="inline cl-top" id="chMove"><select class="select" id="chFrom" style="width:auto"></select><select class="select" id="chTo" style="width:auto"></select><button class="btn btn-ghost btn-sm">Move unfinished calls</button></form></div>
+        <div class="panel"><h3>Latest responses</h3><div class="sub">Each person's most recent answer</div><div id="chReasons"></div></div>
+      </div>
+      <div class="panel cl-gap"><div class="panel-head"><div><h3>Calls per hour</h3></div><select class="select" id="chDay" style="width:auto" aria-label="Day"></select></div><div class="tbl-wrap"><table class="t" id="chHours"></table></div>
+        <h3 class="cl-top">Calls per day</h3><div class="tbl-wrap"><table class="t" id="chDays"></table></div></div>
+      <div class="panel"><div class="panel-head"><div><h3>Everyone assigned</h3><div class="sub" id="chCount"></div></div>
+          <div class="inline"><select class="select" id="chFCaller" style="width:auto" aria-label="Caller"></select><select class="select" id="chFList" style="width:auto" aria-label="List"></select>
+          <select class="select" id="chFState" style="width:auto" aria-label="Status"><option value="">Any status</option><option value="new">Not called yet</option><option value="Follow up">Follow up</option><option value="over">Overdue</option><option>Confirmed</option><option>Cancelled</option></select>
+          <input class="input" id="chQ" placeholder="Search name or phone" style="max-width:200px"></div></div>
+        <div class="tbl-wrap"><table class="t" id="chTasks"></table></div></div>
     </section>
 
     <!-- AMBASSADORS -->
@@ -150,10 +176,12 @@
   </main>
 </div>
 
-<script src="config.js?v=20261203h"></script>
-<script src="assets/core.js?v=20261203h"></script>
-<script src="assets/scan.js?v=20261203h"></script>
-<script src="assets/payments.js?v=20261203h"></script>
+<script src="config.js?v=20261203i"></script>
+<script src="assets/core.js?v=20261203i"></script>
+<script src="assets/scan.js?v=20261203i"></script>
+<script src="assets/payments.js?v=20261203i"></script>
+<script src="assets/calls.js?v=20261203i"></script>
+<script src="assets/callhead.js?v=20261203i"></script>
 <script>
 (function(){
   const N = Nuqta; let REGS; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;
@@ -164,6 +192,8 @@
   const signOut = () => { N.store.del("nuqta_admin"); N.session.del("nuqta_admin"); N.store.del(CACHE); };
   N.hydrateIcons();
   REGS = NuqtaPayments(() => KEY);
+  const CALLS = NuqtaCallHead(() => KEY);
+  N.$$("[data-view=calls]").forEach(a => a.addEventListener("click", () => CALLS.load()));
   N.$("#loginHint").textContent = N.isDemo() ? "Demo mode: no backend connected yet, so any key opens sample data." : "";
 
   async function load(){

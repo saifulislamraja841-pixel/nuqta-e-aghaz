@@ -267,3 +267,23 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px}
 .st-who>span{display:block;font-size:12.5px;color:var(--muted);margin-top:3px}
 .st-who>span.badge{display:inline-flex;margin:0 0 0 6px}
 .st-who>span.st-why{color:var(--gold)}
+/* Calling team */
+.cl-page{max-width:620px;margin:0 auto;padding:20px 14px 60px;display:grid;gap:14px}
+.cl-page #main{display:grid;gap:14px}
+.cl-page #main[hidden],.cl-page form[hidden],.cl-form [data-next][hidden]{display:none}
+.cl-page .seg{flex-wrap:wrap;justify-self:start}
+.cl-kpis{grid-template-columns:repeat(4,1fr)!important;margin:0;gap:8px}
+.cl-kpis .kpi{padding:10px}.cl-kpis .kpi b{font-size:28px}
+#list{display:grid;gap:12px}
+.cl-card{display:grid;gap:9px;padding:16px}.cl-card .sub{margin:0;overflow-wrap:anywhere}
+.cl-h{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;padding:2px 0}
+.cl-form{border-top:1px solid var(--line);padding-top:12px}
+.cl-gap{margin-bottom:18px}.cl-top{margin-top:14px}
+.cl-code{margin-top:12px;padding:12px;border:1px dashed var(--line-hi);border-radius:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.cl-code code{font-size:18px;letter-spacing:2px}
+.cl-tick{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:999px;font-size:13px}
+td.cl-0{color:var(--dim)}td.cl-n{color:var(--ok);font-weight:600}
+.cl-bar{display:grid;grid-template-columns:170px 1fr 36px;gap:10px;align-items:center;font-size:12.5px;margin:8px 0}
+.cl-bar i{display:block;height:8px;border-radius:9px;background:var(--lilac)}
+#chTasks tr[data-t]{cursor:pointer}
+#chPerf th,#chPerf td{padding-left:7px;padding-right:7px}#chPerf th{white-space:normal;vertical-align:bottom;letter-spacing:.3px}#chPerf .btn{padding:5px 10px;font-size:11px;margin:2px 0}#chPerf td:last-child{white-space:normal!important}

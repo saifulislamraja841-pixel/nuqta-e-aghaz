@@ -509,7 +509,28 @@
     forms: [{ form: "Main Event", ts: new Date().toISOString(), answers: [["Full Name", name], ["Payment method", "JazzCash"], ...(i === 3 ? [["Transaction ID", "5950 8417 362"]] : [])], files: i < 2 ? [{ id: "demofile" + i, label: "Payment Screenshot" }] : [] }],
     payment: st === "Pending" ? null : { status: st, amount: st === "Confirmed" ? 1500 : 0, method: "JazzCash", note: "", ticket: t, checkedInAt: "" } })));
   N.demoRegs = () => ({ ok: true, demo: true, generatedAt: new Date().toISOString(), quota: 87, people: regDemo() });
+  const callDemo = () => callDemo._d || (callDemo._d = (() => {
+    const ago = m => new Date(Date.now() - m * 6e4).toISOString(), team = [{ id: "C1", name: "Usman", code: "DEMOUSMA", active: true }, { id: "C2", name: "Hira", code: "DEMOHIRA", active: true }];
+    const mk = (i, list, name, caller, status, calls, response, next) => ({ id: list + "|30012345" + i, list, name, phone: "030012345" + i, info: "UET Lahore", caller, status, next, result: calls ? "Answered" : "", response, note: "", last: calls ? ago(i * 3) : "", calls });
+    const tasks = [mk(10, "ambassador", "Bilal Ahmed", "C1", "Follow up", 1, "I will register in 2 hours", ago(5)), mk(11, "talent", "Sara Malik", "C1", "Follow up", 0, "", ""), mk(12, "competitions", "Hamza Khan", "C1", "Confirmed", 1, "I have registered", ""), mk(13, "talent", "Ayesha Raza", "C2", "Cancelled", 2, "Out of city", "")];
+    const log = [[200, "C2", 3], [90, "C2", 3], [40, "C1", 2], [12, "C1", 0]].map(([m, c, i]) => ({ at: ago(m), callerId: c, caller: c === "C1" ? "Usman" : "Hira", task: tasks[i].id, list: tasks[i].list, name: tasks[i].name, phone: tasks[i].phone, result: "Answered", response: tasks[i].response || "Call me later", note: "", next: tasks[i].next, status: tasks[i].status }));
+    return { team, tasks, log, pool: { ambassador: 40, talent: 80, competitions: 60, main: 120 } };
+  })());
+  const demoLists = { ambassador: "Ambassadors", talent: "Talent Award", competitions: "Competitions", main: "Main event (not paid)" };
+  function callsDemo(p) {
+    const d = callDemo();
+    if (p.action === "callHead") return { ok: true, generatedAt: new Date().toISOString(), lists: demoLists, pool: d.pool, team: d.team, tasks: d.tasks, log: d.log };
+    if (p.action === "addCaller") { const c = { id: "C" + (d.team.length + 1), name: p.name, code: "DEMONEW" + (d.team.length + 1), active: true }; d.team.push(c); return { ok: true, id: c.id, code: c.code }; }
+    if (p.action === "setCaller") { const c = d.team.find(x => x.id === p.id); if (p.change === "code") c.code += "X"; else c.active = p.change === "on"; return { ok: true, code: c.code }; }
+    if (p.action === "assignCalls") { const n = Math.min(+p.count, d.pool[p.list], 6); for (let i = 0; i < n; i++) d.tasks.push({ id: p.list + "|3110000" + d.tasks.length, list: p.list, name: "Student " + (d.tasks.length + 1), phone: "0311000000" + i, info: "", caller: p.callers[i % p.callers.length], status: "Follow up", next: "", result: "", response: "", note: "", last: "", calls: 0 }); d.pool[p.list] -= n; return { ok: true, assigned: n }; }
+    if (p.action === "moveCalls") { let n = 0; d.tasks.forEach(t => { if (t.caller === p.from && t.status === "Follow up") { t.caller = p.to; n++; } }); return { ok: true, moved: n }; }
+    const c = d.team.find(x => x.code === p.code && x.active); if (!c) return { ok: false, auth: true, message: "Wrong code. Ask your head for your calling code." };
+    if (p.action === "myCalls") { const tasks = d.tasks.filter(t => t.caller === c.id); return { ok: true, name: c.name, id: c.id, lists: demoLists, tasks: tasks.map(t => ({ ...t })), history: d.log.filter(l => tasks.some(t => t.id === l.task)), made: d.log.filter(l => l.callerId === c.id).map(l => l.at) }; }
+    const t = d.tasks.find(x => x.id === p.task), now = new Date().toISOString(); Object.assign(t, { status: p.status, next: p.next, result: p.result, response: p.response, note: p.note, last: now, calls: t.calls + 1 });
+    const e = { at: now, callerId: c.id, caller: c.name, task: t.id, list: t.list, name: t.name, phone: t.phone, result: p.result, response: p.response, note: p.note, next: p.next, status: p.status }; d.log.push(e); return { ok: true, task: { ...t }, entry: e };
+  }
   N.demoPost = async (p) => {
+    if (/^(callHead|addCaller|setCaller|assignCalls|moveCalls|myCalls|logCall)$/.test(p.action)) return callsDemo(p);
     if (p.action === "registrations") return N.demoRegs();
     if (p.action === "confirmPayment" || p.action === "setPayment" || p.action === "resendTicket") {
       const x = regDemo().find((r) => r.id === p.id), old = x.payment || {};
