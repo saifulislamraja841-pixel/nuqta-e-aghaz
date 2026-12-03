@@ -1615,6 +1615,56 @@ function logCall_(code, p) {
   });
 }
 
+/* -------------------- REGISTRATION STATUS: ambassadors, competitions, Talent Award --------------------
+   Registering → the default (applied, not paid yet)        set by hand or by default
+   Cancelled   → dropped out                                set by hand
+   Registered  → payment confirmed                          NEVER set by hand and never stored:
+                 it is worked out from the Payments tab every time the list is opened. */
+const STATUS_TAB = "Registration Status";
+const STATUS_HEAD = ["ID", "List", "Name", "Status", "Updated At"];
+const STATUS_LISTS = { ambassador: TABS.ambassador, competitions: TABS.competitions, talent: TABS.talent };
+const MANUAL_STATUS = ["Registering", "Cancelled"];
+function statusRows_() {
+  const m = {};
+  tab_(STATUS_TAB, STATUS_HEAD).getDataRange().getValues().slice(1).forEach((r, i) => {
+    if (r[0]) m[bare_(r[0]).trim().toLowerCase() + "|" + r[1]] = { row: i + 2, status: String(r[3]), updatedAt: r[4] || "" };
+  });
+  return m;
+}
+function isPaid_(p, pay, set) {
+  if (pay[p.id] && pay[p.id].status === "Confirmed") return true;
+  return (!!p.email && set.has(p.email)) || [p.phone].concat(formPhones_(p)).some(ph => { const k = last10_(ph); return k.length >= 9 && set.has(k); });
+}
+function statusList_() {
+  const pay = payRows_(), set = paid_(), saved = statusRows_(), people = [];
+  registrations_().forEach(p => {
+    const paid = isPaid_(p, pay, set);
+    Object.keys(STATUS_LISTS).forEach(list => {
+      if (p.types.indexOf(STATUS_LISTS[list]) < 0) return;
+      const x = saved[p.id + "|" + list], form = p.forms.filter(f => f.form === STATUS_LISTS[list]);
+      people.push({ id: p.id, list, name: p.name, email: p.email, phone: p.phone, university: p.university, competitions: list === "competitions" ? p.competitions : [],
+        ts: form.length ? form[form.length - 1].ts : p.ts,
+        status: paid ? "Registered" : x && x.status === "Cancelled" ? "Cancelled" : "Registering",
+        updatedAt: !paid && x ? iso_(x.updatedAt) : "" });
+    });
+  });
+  return { ok: true, generatedAt: new Date().toISOString(), people };
+}
+function setRegStatus_(list, id, status) {
+  if (!STATUS_LISTS[list]) return { ok: false, message: "Unknown list." };
+  if (MANUAL_STATUS.indexOf(status) < 0) return { ok: false, message: "Only Registering or Cancelled can be set by hand. Registered is automatic after payment." };
+  const person = findPerson_(id);
+  if (!person || person.types.indexOf(STATUS_LISTS[list]) < 0) return { ok: false, message: "That registration was not found. Press Refresh and try again." };
+  return withLock_(() => {
+    if (isPaid_(person, payRows_(), paid_())) return { ok: false, message: "This person has paid, so the status is locked as Registered." };
+    const sh = tab_(STATUS_TAB, STATUS_HEAD), x = statusRows_()[person.id + "|" + list], now = new Date();
+    const row = [text_(person.id), list, text_(person.name), status, now];
+    if (x) sh.getRange(x.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+    SpreadsheetApp.flush();
+    return { ok: true, status, updatedAt: now.toISOString() };
+  });
+}
+
 function doGet(e) {
   const p = (e && e.parameter) || {};
   try {
@@ -1660,6 +1710,8 @@ function doPost(e) {
     if (p.action === "moveCalls") return json_(moveCalls_(p.from, p.to, p.list, p.count));
     if (p.action === "transferCalls") return json_(transferCalls_(p.ids, p.to));
     if (p.action === "registrations") return json_(registrationList_());
+    if (p.action === "statusList") return json_(statusList_());
+    if (p.action === "setRegStatus") return json_(setRegStatus_(p.list, p.id, p.status));
     if (p.action === "confirmPayment") return json_(confirmPayment_(p.id, p.amount, p.method, p.note));
     if (p.action === "setPayment") return json_(setPayment_(p.id, p.status, p.note));
     if (p.action === "resendTicket") return json_(resendTicket_(p.id));

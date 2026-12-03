@@ -289,3 +289,10 @@ td.cl-0{color:var(--dim)}td.cl-n{color:var(--ok);font-weight:600}
 .cl-bar i{display:block;height:8px;border-radius:9px;background:var(--lilac)}
 #chTasks tr[data-t]{cursor:pointer}
 #chPerf th,#chPerf td{padding-left:7px;padding-right:7px}#chPerf th{white-space:normal;vertical-align:bottom;letter-spacing:.3px}#chPerf .btn{padding:5px 10px;font-size:11px;margin:2px 0}#chPerf td:last-child{white-space:normal!important}
+
+/* Registration status */
+.rs-kpis{grid-template-columns:repeat(4,1fr)}
+.rs-set{width:150px;padding:7px 10px;font-size:13px}
+.rs-lock{font-size:12.5px;color:var(--dim);white-space:nowrap}
+.rs-note{margin:14px 0 0}
+@media (max-width:560px){.rs-kpis{grid-template-columns:1fr 1fr}}

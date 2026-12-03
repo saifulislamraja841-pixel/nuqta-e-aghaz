@@ -531,7 +531,13 @@
     const t = d.tasks.find(x => x.id === p.task), now = new Date().toISOString(); Object.assign(t, { status: p.status, next: p.next, result: p.result, response: p.response, note: p.note, last: now, calls: t.calls + 1 });
     const e = { at: now, callerId: c.id, caller: c.name, task: t.id, list: t.list, name: t.name, phone: t.phone, result: p.result, response: p.response, note: p.note, next: p.next, status: p.status }; d.log.push(e); return { ok: true, task: { ...t }, entry: e };
   }
+  /* Registration status (sample data) */
+  const statusDemo = () => N.demoStatus._d || (N.demoStatus._d = [["ambassador", "Ayesha Raza", "Registered"], ["ambassador", "Bilal Ahmed", "Registering"], ["ambassador", "Hina Tariq", "Cancelled"], ["competitions", "Hamza Khan", "Registering", "Naat"], ["competitions", "Sara Malik", "Registered", "Painting"], ["talent", "Usman Ali", "Registering"], ["talent", "Maryam Noor", "Registered"]]
+    .map(([list, name, status, comp], i) => ({ id: "demo" + i + "@example.com", list, name, email: "demo" + i + "@example.com", phone: "0300000000" + i, university: "UET Lahore", competitions: comp ? [comp] : [], ts: new Date(Date.now() - i * 36e5).toISOString(), status, updatedAt: "" })));
+  N.demoStatus = () => ({ ok: true, demo: true, generatedAt: new Date().toISOString(), people: statusDemo() });
   N.demoPost = async (p) => {
+    if (p.action === "statusList") return N.demoStatus();
+    if (p.action === "setRegStatus") { const x = statusDemo().find(q => q.id === p.id && q.list === p.list); if (!x || x.status === "Registered" || !["Registering", "Cancelled"].includes(p.status)) return { ok: false, message: "That status cannot be set by hand." }; x.status = p.status; return { ok: true, status: p.status }; }
     if (/^(callHead|addCaller|setCaller|assignCalls|moveCalls|transferCalls|myCalls|logCall|passCall)$/.test(p.action)) return callsDemo(p);
     if (p.action === "registrations") return N.demoRegs();
     if (p.action === "confirmPayment" || p.action === "setPayment" || p.action === "resendTicket") {
