@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261203f"><link rel="stylesheet" href="assets/app.css?v=20261203f"><link rel="stylesheet" href="assets/mobile.css?v=20261203f">
+<link rel="stylesheet" href="assets/style.css?v=20261203g"><link rel="stylesheet" href="assets/app.css?v=20261203g"><link rel="stylesheet" href="assets/mobile.css?v=20261203g">
 </head>
 <body class="app">
 <div class="aurora"></div><div class="grain"></div>
@@ -84,7 +84,7 @@
         <div class="panel-head"><div><h3>Everyone who registered</h3><div class="sub" id="regCount">Loading…</div></div>
           <div class="inline"><select class="select" id="regSort" style="width:auto" aria-label="Sort"><option value="new">Date: newest first</option><option value="old">Date: oldest first</option><option value="name">Name: A to Z</option></select>
           <select class="select" id="regType" style="width:auto"><option value="">All forms</option><option>Main Event</option><option>Competitions</option><option>Talent Award</option><option>Ambassadors</option><option>Stalls</option><option>Walk-in</option></select>
-          <input class="input" id="regSearch" placeholder="Search name, phone, email, ticket" style="max-width:260px"></div></div>
+          <input class="input" id="regSearch" placeholder="Search name, phone, TID, ticket" style="max-width:260px"></div></div>
         <div class="seg act-seg" id="regFilter"></div>
         <div class="tbl-wrap"><table class="t" id="regTable"></table></div>
       </div>
@@ -150,10 +150,10 @@
   </main>
 </div>
 
-<script src="config.js?v=20261203f"></script>
-<script src="assets/core.js?v=20261203f"></script>
-<script src="assets/scan.js?v=20261203f"></script>
-<script src="assets/payments.js?v=20261203f"></script>
+<script src="config.js?v=20261203g"></script>
+<script src="assets/core.js?v=20261203g"></script>
+<script src="assets/scan.js?v=20261203g"></script>
+<script src="assets/payments.js?v=20261203g"></script>
 <script>
 (function(){
   const N = Nuqta; let REGS; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;

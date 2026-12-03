@@ -4,7 +4,7 @@ window.NuqtaPayments = function (getKey) {
   let rowArm = null, armT = 0; const saving = new Set();          // row buttons: second click needed, one save per person
   const st = p => (p.payment && p.payment.status) || "Pending";
   const inside = p => !!(p.payment && p.payment.checkedInAt);
-  const F = [["all", "All", () => true], ["Pending", "Not confirmed", p => st(p) === "Pending"], ["Confirmed", "Paid", p => st(p) === "Confirmed"], ["Rejected", "Rejected", p => st(p) === "Rejected"], ["check", "⚠ Check amount", p => flagged(p)], ["in", "Came", inside]];
+  const F = [["all", "All", () => true], ["Pending", "Not confirmed", p => st(p) === "Pending"], ["Confirmed", "Paid", p => st(p) === "Confirmed"], ["Rejected", "Rejected", p => st(p) === "Rejected"], ["check", "⚠ Check amount", p => flagged(p)], ["dup", "⚠ Duplicate TID", p => sameTid(p).length > 0], ["in", "Came", inside]];
   const badge = p => st(p) === "Confirmed" ? '<span class="badge ok">✓ Paid</span>' : st(p) === "Rejected" ? '<span class="badge no">✕ Rejected</span>' : '<span class="badge gold">Not confirmed</span>';
   const wa = ph => { let d = String(ph).replace(/\D/g, "").replace(/^0092/, "92"); if (/^0/.test(d)) d = "92" + d.slice(1); else if (/^3\d{9}$/.test(d)) d = "92" + d; return d; };
   const when = s => s ? new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
@@ -19,15 +19,24 @@ window.NuqtaPayments = function (getKey) {
   const payShot = p => filesOf(p).find(payFile);
   const scanOf = p => { const x = payShot(p); return x ? scans[x.id] : null; };
   let tids = {};                                              // transaction ID -> people who sent it
-  const sameTid = p => { const s = scanOf(p); return s && s.tid ? (tids[s.tid] || []).filter(n => n.id !== p.id) : []; };
+  const cleanTid = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  /* every transaction ID known for a person: read from the screenshot, saved when confirming, or typed in a form */
+  function tidsOf(p) {
+    const out = new Set(), s = scanOf(p), note = String((p.payment && p.payment.note) || "").match(/\bTID\W*([A-Z0-9]{6,})/i);
+    if (s && s.tid) out.add(cleanTid(s.tid));
+    if (note) out.add(cleanTid(note[1]));
+    p.forms.forEach(f => f.answers.forEach(a => { if (!/transaction|\btid\b|\btrx\b/i.test(a[0])) return; const v = cleanTid(a[1]); if (/^[A-Z]{0,4}\d{8,}$/.test(v)) out.add(v); }));
+    return [...out];
+  }
+  const sameTid = p => [...new Set(tidsOf(p).flatMap(t => tids[t] || []))].filter(n => n.id !== p.id);
   const differs = p => { const s = scanOf(p); return !!(s && s.amount && p.expected && s.amount !== p.expected); };
-  function flagged(p) { const s = scanOf(p); return !!s && (!s.amount || differs(p) || sameTid(p).length > 0); }
+  function flagged(p) { const s = scanOf(p); return !!s && (!s.amount || differs(p)) || sameTid(p).length > 0; }
   function reading(p) {
-    const s = scanOf(p); if (!s) return "";
+    const s = scanOf(p), ids = tidsOf(p); if (!s && !ids.length) return "";
     const line = (cls, text) => `<div class="scan ${cls}">${text}</div>`;
-    let h = !s.amount ? line("bad", "⚠ " + N.esc(s.skip || (s.receipt ? "Amount not readable. Check by eye" : "Does not look like a receipt")))
+    let h = !s ? "" : !s.amount ? line("bad", "⚠ " + N.esc(s.skip || (s.receipt ? "Amount not readable. Check by eye" : "Does not look like a receipt")))
       : differs(p) ? line("bad", `⚠ Screenshot shows <b>Rs. ${N.fmt(s.amount)}</b>, due ${N.fmt(p.expected)}`) : line("good", `Screenshot shows <b>Rs. ${N.fmt(s.amount)}</b>`);
-    if (s.tid) h += line("", "TID " + N.esc(s.tid));
+    ids.forEach(t => { h += line("", "TID " + N.esc(t)); });
     const twins = sameTid(p); if (twins.length) h += line("bad", "⚠ Same transaction ID as " + N.esc(twins.map(n => n.name || n.email).slice(0, 3).join(", ")));
     return h;
   }
@@ -139,10 +148,11 @@ window.NuqtaPayments = function (getKey) {
     render();
   }
   function list(ignoreStatus) {
-    const q = N.$("#regSearch").value.toLowerCase().trim(), t = N.$("#regType").value, f = F.find(x => x[0] === filter)[2];
+    const q = N.$("#regSearch").value.toLowerCase().trim().replace(/^(tid|trx id|transaction id)?\s*[:#]\s*|^tid\s+/, ""), t = N.$("#regType").value, f = F.find(x => x[0] === filter)[2];
     return DATA.people.filter(p => (!t || p.types.includes(t)) && (ignoreStatus || f(p)) &&
-      (!q || [p.name, p.email, p.phone, p.university, p.ref, p.payment && p.payment.ticket].join(" ").toLowerCase().includes(q))).sort(order());
+      (!q || [p.name, p.email, p.phone, p.university, p.ref, p.payment && p.payment.ticket, ...tidsOf(p)].join(" ").toLowerCase().includes(q))).sort(filter === "dup" && !ignoreStatus ? byTid : order());
   }
+  const byTid = (a, b) => (tidsOf(a).find(t => (tids[t] || []).length > 1) || "").localeCompare(tidsOf(b).find(t => (tids[t] || []).length > 1) || "") || a.ts.localeCompare(b.ts);   // twins side by side
   /* ts = when the person's latest form was submitted */
   function order() {
     const by = N.$("#regSort").value;
@@ -179,9 +189,10 @@ window.NuqtaPayments = function (getKey) {
   }
   function openDetail(id) { open = id; arm = ""; detail(); N.$("#regDetail").scrollIntoView({ behavior: "smooth" }); }
 
+  const indexTids = () => { tids = {}; DATA.people.forEach(p => tidsOf(p).forEach(t => (tids[t] = tids[t] || []).push(p))); };
   function render() {
     if (!DATA) return;
-    tids = {}; DATA.people.forEach(p => { const s = scanOf(p); if (s && s.tid) (tids[s.tid] = tids[s.tid] || []).push(p); });
+    indexTids();
     scanButton();
     const all = DATA.people, paid = all.filter(p => st(p) === "Confirmed"), pend = all.filter(p => st(p) === "Pending").length;
     const kpi = (l, v, foot, hi) => `<div class="kpi${hi ? " kpi-hi" : ""}"><div class="lbl">${l}</div><b>${N.fmt(v)}</b><div class="kpi-foot">${foot}</div></div>`;
@@ -238,8 +249,8 @@ window.NuqtaPayments = function (getKey) {
   N.$("#regRefresh").addEventListener("click", () => load().then(() => N.toast("Updated")));
   N.$("#regCsv").addEventListener("click", () => {
     if (!DATA) return;
-    const rows = [["Name", "Registered", "Phone", "Email", "University", "Registered for", "Referral", "Payment", "Amount", "Method", "Ticket", "Came at", "Screenshot shows", "Transaction ID (read)"],
-      ...list().map(p => { const y = p.payment || {}; return [p.name, when(p.ts), p.phone, p.email, p.university, p.types.join(" + "), p.ref, st(p), y.amount || "", y.method || "", st(p) === "Confirmed" ? y.ticket : "", when(y.checkedInAt), (scanOf(p) || {}).amount || "", (scanOf(p) || {}).tid || ""]; })];
+    const rows = [["Name", "Registered", "Phone", "Email", "University", "Registered for", "Referral", "Payment", "Amount", "Method", "Ticket", "Came at", "Screenshot shows", "Transaction ID", "Same transaction ID as"],
+      ...list().map(p => { const y = p.payment || {}; return [p.name, when(p.ts), p.phone, p.email, p.university, p.types.join(" + "), p.ref, st(p), y.amount || "", y.method || "", st(p) === "Confirmed" ? y.ticket : "", when(y.checkedInAt), (scanOf(p) || {}).amount || "", tidsOf(p).join(" / "), sameTid(p).map(n => n.name || n.email).join(", ")]; })];
     const cell = v => { v = String(v == null ? "" : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + rows.map(r => r.map(cell).join(",")).join("\n")], { type: "text/csv" })); a.download = "nuqta-registrations.csv"; a.click();
   });

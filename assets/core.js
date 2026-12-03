@@ -506,7 +506,7 @@
   const regDemo = () => N.demoRegs._d || (N.demoRegs._d = [["Ayesha Raza", "Confirmed", "NQ-DEMO42"], ["Bilal Ahmed", "Pending", ""], ["Hamza Khan", "Rejected", ""], ["Sara Malik", "Pending", ""]].map(([name, st, t], i) => ({
     id: "s" + i + "@demo.pk", email: "s" + i + "@demo.pk", name, phone: "9230012345" + i + i, university: "UET Lahore", ref: i % 2 ? "NEA07" : "", refValid: !!(i % 2), expected: i % 2 ? 1000 : 1500,
     types: i ? ["Main Event"] : ["Main Event", "Competitions"], competitions: i ? [] : ["Qirat"], ts: new Date(Date.now() - i * 36e5).toISOString(),
-    forms: [{ form: "Main Event", ts: new Date().toISOString(), answers: [["Full Name", name], ["Payment method", "JazzCash"]], files: i < 2 ? [{ id: "demofile" + i, label: "Payment Screenshot" }] : [] }],
+    forms: [{ form: "Main Event", ts: new Date().toISOString(), answers: [["Full Name", name], ["Payment method", "JazzCash"], ...(i === 3 ? [["Transaction ID", "5950 8417 362"]] : [])], files: i < 2 ? [{ id: "demofile" + i, label: "Payment Screenshot" }] : [] }],
     payment: st === "Pending" ? null : { status: st, amount: st === "Confirmed" ? 1500 : 0, method: "JazzCash", note: "", ticket: t, checkedInAt: "" } })));
   N.demoRegs = () => ({ ok: true, demo: true, generatedAt: new Date().toISOString(), quota: 87, people: regDemo() });
   N.demoPost = async (p) => {
