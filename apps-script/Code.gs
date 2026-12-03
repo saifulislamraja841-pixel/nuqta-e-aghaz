@@ -18,6 +18,11 @@ const EMAIL_REPLIES = false;                              // messages and replie
 const WHATSAPP_ALERT_NUMBER = "923484243350";             // official number, international format, no +
 const WHATSAPP_APIKEY = "";                               // the key CallMeBot sends to the official number
 
+/* Tickets and the event-day gate */
+const GATE_PIN = "change-this-gate-pin";                  // for gate volunteers (8+ characters). They can only record who came.
+const TICKET_FEE = 1500;                                  // PKR
+const AMBASSADOR_FEE = 1000;                              // PKR, with a valid ambassador referral code
+
 /* Labels for each form (used in the dashboard) */
 const TABS = {
   main:        "Main Event",
@@ -65,7 +70,7 @@ const COL = {
    Ambassador form's own response sheet (columns Reference Number, Portal Password,
    Login Sent, Status). This spreadsheet keeps the announcements. */
 function setup() {
-  annSheet_(); partSheet_(); msgSheet_(); logSheet_();
+  annSheet_(); partSheet_(); msgSheet_(); logSheet_(); paySheet_();
   syncAmbassadors_(false);                                  // number existing rows, no emails
   PropertiesService.getScriptProperties().setProperty("LOGIN_EMAILS_FROM", String(Date.now()));
   ScriptApp.getProjectTriggers().forEach(tr => ScriptApp.deleteTrigger(tr));
@@ -81,7 +86,7 @@ function setup() {
 
 /* Runs on every form submission (installed by setup) */
 function onAnySubmit(e) {
-  CacheService.getScriptCache().removeAll(["stats"].concat(Object.keys(TABS).map(k => "rows_" + k)));
+  CacheService.getScriptCache().removeAll(["stats", "regs"].concat(Object.keys(TABS).map(k => "rows_" + k)));
   refreshAll();
 }
 /* Runs when a new row lands in the Ambassador response sheet */
@@ -124,6 +129,7 @@ function refreshAll() {
   cache.removeAll(["stats"].concat(Object.keys(TABS).map(k => "rows_" + k)));
   Object.keys(TABS).forEach(k => readTab_(k));
   stats_();
+  try { cache.remove("regs"); registrations_(); } catch (e) { Logger.log("Registrations: " + e); }
   try { cache.remove("activity"); activity_(); } catch (e) { Logger.log("Activity: " + e); }   // keep the dashboard's login data ready
 }
 
@@ -605,8 +611,247 @@ function portalData_(email) {
   if (comps.length || D.competitions.length) aud.push("competitors");
   if (roles.talent.applied) aud.push("talent");
   if (roles.stall) aud.push("exhibitors");
-  return { ok: true, profile: { name: named.name, email, university: unied.uni }, roles, announcements: readAnn_().filter(a => aud.indexOf(a.audience) >= 0),
+  return { ok: true, profile: { name: named.name, email, university: unied.uni }, roles, payment: portalPayment_(email), announcements: readAnn_().filter(a => aud.indexOf(a.audience) >= 0),
     messages: readMessages_().filter(m => m.email === email) };
+}
+
+/* -------------------- REGISTRATIONS, PAYMENTS AND TICKETS -------------------- */
+/* "Payments" tab: one row per person whose payment the team has reviewed or who came on the day.
+   Status: Confirmed / Rejected / Pending. Nobody is stopped at the gate; it only records arrivals. */
+const PAY_TAB = "Payments";
+const PAY_HEAD = ["ID", "Name", "Status", "Amount", "Method", "Note", "Ticket Code", "Updated At", "Email Sent", "Checked In At", "Checked In By"];
+function paySheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(PAY_TAB);
+  if (!sh) { sh = ss.insertSheet(PAY_TAB); sh.appendRow(PAY_HEAD); sh.setFrozenRows(1); sh.getRange(1, 1, 1, PAY_HEAD.length).setFontWeight("bold"); }
+  return sh;
+}
+function payRows_() {
+  const m = {};
+  paySheet_().getDataRange().getValues().slice(1).forEach((r, i) => {
+    if (!r[0]) return;
+    m[String(r[0]).trim().toLowerCase()] = { row: i + 2, id: String(r[0]).trim().toLowerCase(), name: String(r[1]), status: String(r[2] || "Pending").trim(), amount: Number(r[3]) || 0,
+      method: String(r[4]), note: String(r[5]), ticket: String(r[6]).trim().toUpperCase(), updatedAt: r[7] || "", emailSent: r[8] || "", checkedInAt: r[9] || "", checkedInBy: String(r[10] || "") };
+  });
+  return m;
+}
+/* Text typed by people is never allowed to run as a spreadsheet formula */
+const safeCell_ = v => { v = String(v == null ? "" : v).slice(0, 500); return /^[=+\-@]/.test(v) ? "'" + v : v; };
+function savePay_(p) {
+  const sh = paySheet_(), row = [safeCell_(p.id), safeCell_(p.name), p.status, p.amount || "", safeCell_(p.method), safeCell_(p.note), p.ticket || "", p.updatedAt || "", p.emailSent || "", p.checkedInAt || "", safeCell_(p.checkedInBy)];
+  if (p.row) sh.getRange(p.row, 1, 1, row.length).setValues([row]); else { sh.appendRow(row); p.row = sh.getLastRow(); }
+  SpreadsheetApp.flush();
+}
+/* Everyone who filled any form, one entry per person (matched by email, else phone), with all their answers */
+function registrations_() {
+  const hit = bigGet_("regs");
+  if (hit) return JSON.parse(hit);
+  const codes = new Set(ambRows_().map(a => refKey_(a.code)));
+  const people = {};
+  Object.keys(TABS).forEach(k => {
+    if (!FORM_IDS[k]) return;
+    FormApp.openById(FORM_IDS[k]).getResponses().forEach(resp => {
+      let email = String(resp.getRespondentEmail() || "").trim().toLowerCase(), name = "", phone = "", uni = "", ref = "", comp = "";
+      const answers = [], files = [];
+      resp.getItemResponses().forEach(ir => {
+        const item = ir.getItem(), t = item.getTitle(), raw = ir.getResponse();
+        if (item.getType() === FormApp.ItemType.FILE_UPLOAD) { [].concat(raw || []).forEach(id => files.push({ id: String(id), label: t })); return; }
+        const v = String(Array.isArray(raw) ? raw.join(", ") : raw == null ? "" : raw).trim();
+        if (!v) return;
+        answers.push([t, v]);
+        if (!email && COL.email.test(t)) email = v.toLowerCase();
+        else if (!name && COL.name.test(t) && !COL.uni.test(t)) name = v;
+        else if (!phone && COL.phone.test(t)) phone = v.replace(/\D/g, "");
+        else if (!ref && COL.ref.test(t)) ref = v.toUpperCase();
+        else if (!comp && COL.comp.test(t)) comp = v;
+        else if (!uni && COL.uni.test(t)) uni = v;
+      });
+      const id = email || (phone ? "p:" + phone.slice(-10) : "r:" + resp.getId().slice(-16).toLowerCase());
+      const p = people[id] || (people[id] = { id, email, name: "", phone: "", university: "", ref: "", types: [], competitions: [], ts: "", forms: [] });
+      p.name = p.name || name; p.phone = p.phone || phone; p.university = p.university || uni; p.ref = p.ref || ref;
+      if (p.types.indexOf(TABS[k]) < 0) p.types.push(TABS[k]);
+      compsOf_(comp).forEach(c => p.competitions.indexOf(c) < 0 && p.competitions.push(c));
+      const ts = resp.getTimestamp().toISOString(); if (ts > p.ts) p.ts = ts;
+      p.forms.push({ form: TABS[k], ts, answers, files });
+    });
+  });
+  const list = Object.keys(people).map(k => people[k]);
+  list.forEach(p => {
+    p.refValid = !!p.ref && codes.has(refKey_(p.ref));
+    p.expected = p.types.length === 1 && p.types[0] === TABS.stall ? 0 : p.refValid ? AMBASSADOR_FEE : TICKET_FEE;
+  });
+  walkSheet_().getDataRange().getValues().slice(1).forEach(r => {
+    if (!r[0]) return;
+    list.push({ id: String(r[0]), email: "", name: String(r[2]), phone: String(r[3]).replace(/\D/g, ""), university: String(r[4]), ref: "", types: ["Walk-in"], competitions: [],
+      ts: iso_(r[1]), forms: [], refValid: false, expected: TICKET_FEE });
+  });
+  list.sort((a, b) => b.ts.localeCompare(a.ts));
+  bigPut_("regs", JSON.stringify(list), 600);
+  return list;
+}
+const iso_ = d => d instanceof Date ? d.toISOString() : String(d || "");
+function payView_(x) {
+  return x ? { status: x.status, amount: x.amount, method: x.method, note: x.note, ticket: x.ticket, updatedAt: iso_(x.updatedAt), emailSent: iso_(x.emailSent), checkedInAt: iso_(x.checkedInAt), checkedInBy: x.checkedInBy } : null;
+}
+function registrationList_() {
+  const pay = payRows_();
+  return { ok: true, generatedAt: new Date().toISOString(), quota: MailApp.getRemainingDailyQuota(), people: registrations_().map(p => Object.assign({}, p, { payment: payView_(pay[p.id]) })) };
+}
+function findPerson_(id) { id = String(id || "").trim().toLowerCase(); return registrations_().find(p => p.id === id); }
+function newTicket_(pay) {
+  const a = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", used = new Set(Object.keys(pay).map(k => pay[k].ticket));
+  let t;
+  do { t = "NQ-"; for (let i = 0; i < 6; i++) t += a[Math.floor(Math.random() * a.length)]; } while (used.has(t));
+  return t;
+}
+function withLock_(fn) { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { return fn(); } finally { lock.releaseLock(); } }
+const payTitle_ = "Payment confirmed: your entry ticket", payRejectTitle_ = "We could not verify your payment";
+function removeNotices_(email, titles) {
+  const sh = annSheet_(), v = sh.getDataRange().getValues();
+  for (let i = v.length - 1; i >= 1; i--) if (String(v[i][4]) === "email:" + email && titles.indexOf(String(v[i][2])) >= 0) sh.deleteRow(i + 1);
+}
+function notice_(email, title, text) {
+  removeNotices_(email, [payTitle_, payRejectTitle_]);
+  annSheet_().appendRow(["A" + Date.now() + Math.floor(Math.random() * 1000), new Date(), title, text, "email:" + email, SITE_URL + "portal.html", true]);
+  CacheService.getScriptCache().remove("stats");
+}
+/* Marks a payment as verified: ticket code, notice in their portal, confirmation email */
+function confirmPayment_(id, amount, method, note) {
+  const person = findPerson_(id);
+  if (!person) return { ok: false, message: "That registration was not found. Press Refresh and try again." };
+  amount = Number(amount);
+  if (!(amount >= 0) || amount > 1000000) return { ok: false, message: "Enter the amount received." };
+  return withLock_(() => {
+    const pay = payRows_(), x = pay[person.id] || { id: person.id };
+    const already = x.status === "Confirmed";
+    Object.assign(x, { name: person.name, status: "Confirmed", amount, method: String(method || ""), note: String(note || ""), ticket: x.ticket || newTicket_(pay), updatedAt: new Date() });
+    savePay_(x);
+    let emailed = false;
+    if (person.email) {
+      if (!already) notice_(person.email, payTitle_, "Assalam o Alaikum " + (person.name || "") + "! Your payment of PKR " + amount + " has been verified. Your ticket code is " + x.ticket + ". Show the QR ticket in your portal at the entrance on event day.");
+      if (!already || !x.emailSent) emailed = sendTicketEmail_(person, x);
+      if (emailed) { x.emailSent = new Date(); savePay_(x); }
+    }
+    return { ok: true, payment: payView_(x), emailed, noEmail: !person.email };
+  });
+}
+/* Reject a payment or move it back to pending (cancels the ticket) */
+function setPayment_(id, status, note) {
+  const person = findPerson_(id);
+  if (!person) return { ok: false, message: "That registration was not found. Press Refresh and try again." };
+  if (["Rejected", "Pending"].indexOf(status) < 0) return { ok: false, message: "Unknown status." };
+  return withLock_(() => {
+    const x = payRows_()[person.id] || { id: person.id };
+    Object.assign(x, { name: person.name, status, note: String(note || ""), emailSent: "", updatedAt: new Date() });
+    savePay_(x);
+    if (person.email) {
+      if (status === "Rejected") notice_(person.email, payRejectTitle_, "Assalam o Alaikum " + (person.name || "") + ". We could not verify your payment" + (note ? ": " + note : "") + ". Please send us your payment proof through Ask the team below.");
+      else { removeNotices_(person.email, [payTitle_, payRejectTitle_]); CacheService.getScriptCache().remove("stats"); }
+    }
+    return { ok: true, payment: payView_(x) };
+  });
+}
+function resendTicket_(id) {
+  const person = findPerson_(id), x = person && payRows_()[person.id];
+  if (!x || x.status !== "Confirmed") return { ok: false, message: "Confirm the payment first." };
+  if (!person.email) return { ok: false, message: "This person gave no email address." };
+  if (!sendTicketEmail_(person, x)) return { ok: false, message: "The email could not be sent (Gmail's daily limit may be used up)." };
+  x.emailSent = new Date(); savePay_(x);
+  return { ok: true, payment: payView_(x), emailed: true };
+}
+function sendTicketEmail_(person, x) {
+  try {
+    if (MailApp.getRemainingDailyQuota() < 1) return false;
+    const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;"), portal = SITE_URL + "portal.html";
+    let qr = null;   // the QR holds only the ticket code, no personal details
+    try { qr = UrlFetchApp.fetch("https://quickchart.io/qr?size=300&margin=2&text=" + encodeURIComponent(x.ticket)).getBlob().setName("ticket.png"); } catch (e) { Logger.log("QR: " + e); }
+    const mail = {
+      to: person.email, name: "Nuqta-e-Aghaz", subject: "Payment confirmed: your Nuqta-e-Aghaz ticket " + x.ticket,
+      htmlBody: "Assalam o Alaikum " + esc(person.name) + ",<br><br>We have verified your payment of <b>PKR " + x.amount + "</b>. Your place at Nuqta-e-Aghaz is confirmed.<br><br>" +
+        "<b>05 December 2026, 10:00 AM, Faletti's Hotel, Lahore</b><br><br>Ticket code: <b style='font:bold 24px monospace;letter-spacing:2px'>" + x.ticket + "</b><br>" +
+        (qr ? "<img src='cid:qr' width='220' height='220' alt='Ticket QR code'><br>" : "") +
+        "<br>Show this QR code or ticket code at the entrance.<br><br>" +
+        "Your portal: <a href='" + portal + "'>" + portal + "</a><br><br>— Team Nuqta-e-Aghaz",
+    };
+    if (qr) mail.inlineImages = { qr };
+    MailApp.sendEmail(mail);
+    return true;
+  } catch (e) { Logger.log("Ticket email failed: " + e); return false; }
+}
+function portalPayment_(email) {
+  const x = payRows_()[email];
+  if (!x) return { status: "Pending" };
+  return { status: x.status, amount: x.amount, ticket: x.status === "Confirmed" ? x.ticket : "", checkedInAt: iso_(x.checkedInAt), note: x.status === "Rejected" ? x.note : "" };
+}
+/* A payment screenshot uploaded in a form, for the team only */
+function getProof_(fileId) {
+  if (!registrations_().some(p => p.forms.some(f => f.files.some(x => x.id === fileId)))) return { ok: false, message: "File not found." };
+  try {
+    const b = DriveApp.getFileById(fileId).getBlob(), bytes = b.getBytes();
+    if (bytes.length > 8 * 1024 * 1024) return { ok: false, message: "Too large to preview." };
+    return { ok: true, mime: b.getContentType(), data: Utilities.base64Encode(bytes) };
+  } catch (e) { return { ok: false, message: "The script's Google account cannot open this file." }; }
+}
+/* ---- event day: record who came ---- */
+const WALK_TAB = "Walk-ins";                              // people who came without registering
+function walkSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(WALK_TAB);
+  if (!sh) { sh = ss.insertSheet(WALK_TAB); sh.appendRow(["ID", "Timestamp", "Name", "Phone", "University"]); sh.setFrozenRows(1); sh.getRange(1, 1, 1, 5).setFontWeight("bold"); }
+  return sh;
+}
+function gateOk_(pin) {
+  pin = String(pin || "");
+  if (keyOk_(pin)) return "";
+  const cache = CacheService.getScriptCache(), fails = Number(cache.get("gatefail") || 0);
+  if (fails >= 40) return "Too many wrong PINs. Wait 10 minutes.";
+  if (GATE_PIN !== "change-this-gate-pin" && GATE_PIN.length >= 8 && pin === GATE_PIN) return "";
+  cache.put("gatefail", String(fails + 1), 600);
+  return "Wrong gate PIN.";
+}
+function gateCard_(p, x) {
+  return { id: p.id, name: p.name || p.email, university: p.university, phoneEnd: p.phone.slice(-4), types: p.types, paid: !!x && x.status === "Confirmed", checkedInAt: x ? iso_(x.checkedInAt) : "" };
+}
+/* q = a ticket code (from the QR), or part of a name, email or phone number */
+function gateLookup_(pin, q) {
+  const bad = gateOk_(pin); if (bad) return { ok: false, auth: true, message: bad };
+  q = String(q || "").trim();
+  if (!q) return { ok: true, results: [] };
+  const pay = payRows_(), regs = registrations_(), code = (q.toUpperCase().match(/NQ-?([A-Z0-9]{6})\b/) || [])[1];
+  let found;
+  if (code) found = regs.filter(p => pay[p.id] && pay[p.id].ticket === "NQ-" + code);
+  else {
+    if (q.length < 3) return { ok: false, message: "Type at least 3 characters." };
+    const low = q.toLowerCase(), digits = /^[\d\s+-]+$/.test(q) ? q.replace(/\D/g, "").replace(/^0/, "") : "";
+    found = regs.filter(p => digits.length >= 4 ? p.phone.indexOf(digits) >= 0 : (p.name + " " + p.email).toLowerCase().indexOf(low) >= 0);
+  }
+  return { ok: true, results: found.slice(0, 12).map(p => gateCard_(p, pay[p.id])) };
+}
+function arrive_(person, by) {
+  const x = payRows_()[person.id] || { id: person.id, name: person.name, status: "Pending" };
+  if (x.checkedInAt) return { ok: true, already: true, checkedInAt: iso_(x.checkedInAt) };
+  x.checkedInAt = new Date(); x.checkedInBy = String(by || "").slice(0, 40); savePay_(x);
+  return { ok: true, checkedInAt: iso_(x.checkedInAt) };
+}
+/* Records that someone came, paid or not */
+function gateCheckIn_(pin, id, by) {
+  const bad = gateOk_(pin); if (bad) return { ok: false, auth: true, message: bad };
+  const person = findPerson_(id);
+  if (!person) return { ok: false, message: "Not found. Search again." };
+  return withLock_(() => arrive_(person, by));
+}
+/* Someone who never registered: save their details and mark them as arrived */
+function gateWalkIn_(pin, name, phone, university, by) {
+  const bad = gateOk_(pin); if (bad) return { ok: false, auth: true, message: bad };
+  name = String(name || "").trim().slice(0, 80); phone = String(phone || "").replace(/\D/g, "").slice(0, 15); university = String(university || "").trim().slice(0, 80);
+  if (name.length < 3 || phone.length < 10) return { ok: false, message: "Enter the name and full phone number." };
+  return withLock_(() => {
+    const id = "w:" + phone.slice(-10) + ":" + name.toLowerCase().replace(/\s+/g, "-");
+    const sh = walkSheet_();
+    if (!sh.getDataRange().getValues().some(r => String(r[0]) === id)) sh.appendRow([safeCell_(id), new Date(), safeCell_(name), "'" + phone, safeCell_(university)]);
+    CacheService.getScriptCache().remove("regs");
+    return arrive_({ id, name }, by);
+  });
 }
 
 /* -------------------- PORTAL ACTIVITY (who logs in) -------------------- */
@@ -1045,7 +1290,15 @@ function doPost(e) {
     if (p.action === "resetRequest") return json_(resetRequest_(p.user));
     if (p.action === "resetConfirm") return json_(resetConfirm_(p.user, p.code, p.pass, p.via));
     if (p.action === "changePassword") return json_(changePassword_(p.token, p.pass));
+    if (p.action === "gateLookup") return json_(gateLookup_(p.pin, p.q));
+    if (p.action === "gateCheckIn") return json_(gateCheckIn_(p.pin, p.id, p.by));
+    if (p.action === "gateWalkIn") return json_(gateWalkIn_(p.pin, p.name, p.phone, p.university, p.by));
     if (!keyOk_(p.key)) return json_({ error: "Invalid admin key" });
+    if (p.action === "registrations") return json_(registrationList_());
+    if (p.action === "confirmPayment") return json_(confirmPayment_(p.id, p.amount, p.method, p.note));
+    if (p.action === "setPayment") return json_(setPayment_(p.id, p.status, p.note));
+    if (p.action === "resendTicket") return json_(resendTicket_(p.id));
+    if (p.action === "proof") return json_(getProof_(p.fileId));
     if (p.action === "sendReminders") return json_(startReminders_(["all", "Ambassador", "Participant"].indexOf(p.group) >= 0 ? p.group : "all", p.channel || "email"));
     if (p.action === "remindPeople") return json_(remindPeople_([].concat(p.emails || []).slice(0, 200), p.channel));
     if (p.action === "sendLogin") return json_(sendLoginNow_([].concat(p.emails || []).slice(0, 200)));

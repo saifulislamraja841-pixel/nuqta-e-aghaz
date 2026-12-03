@@ -216,3 +216,14 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px}
 .rec-l{font-size:12.5px;color:var(--muted);margin-right:auto}
 .rec-bar .btn svg{width:15px;height:15px}
 .attacher.rec .att-btns{display:none}
+
+/* tickets, registrations */
+.ticket{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.ticket img{width:180px;height:180px;border-radius:14px;background:#fff}
+.tcode{font:700 28px ui-monospace,Menlo,monospace;letter-spacing:3px;margin:10px 0 4px}
+.rd-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:22px}
+.rd-q{display:grid;grid-template-columns:minmax(110px,40%) 1fr;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.rd-q span{color:var(--muted)}
+.proof img{max-width:100%;border-radius:12px;margin-top:10px}
+.t td small{display:block;color:var(--dim)}
+@media (max-width:800px){.rd-grid{grid-template-columns:1fr}}

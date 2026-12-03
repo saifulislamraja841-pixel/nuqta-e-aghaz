@@ -453,7 +453,7 @@
       const isAmb = /amb/.test(email) || !/student|guest/.test(email);
       const me = lb[6];
       return {
-        demo: true, ok: true,
+        demo: true, ok: true, payment: { status: "Confirmed", amount: 1000, ticket: "NQ-DEMO42", checkedInAt: "" },
         profile: { name: isAmb ? me.name : "Ayesha Raza", email, university: isAmb ? me.university : "UET Lahore" },
         roles: {
           main: { registered: true, ts: new Date(Date.now() - 5 * 864e5).toISOString() },
@@ -464,6 +464,7 @@
         messages: demoMessages().filter((m) => m.email === (isAmb ? "ambassador@demo.pk" : "student@demo.pk")),
       };
     }
+    if (action === "registrations") return N.demoRegs();
     if (action === "messages") return { demo: true, messages: demoMessages() };
     if (action === "file") { const f = demoFiles[params.id]; return f ? { ok: true, mime: f.mime, data: f.data } : { ok: false, message: "File not found." }; }
     if (action === "activity") {
@@ -502,8 +503,23 @@
   };
   const demoFiles = {};
   const demoAtt = (a) => { if (!a || !a.data) return null; const id = "f" + Date.now() + Math.floor(rnd() * 1e4); demoFiles[id] = { mime: a.mime, data: a.data }; return { id, kind: a.kind, mime: a.mime, duration: a.duration || 0, name: a.name || "", size: Math.round(a.data.length * 0.75) }; };
+  const regDemo = () => N.demoRegs._d || (N.demoRegs._d = [["Ayesha Raza", "Confirmed", "NQ-DEMO42"], ["Bilal Ahmed", "Pending", ""], ["Hamza Khan", "Rejected", ""], ["Sara Malik", "Pending", ""]].map(([name, st, t], i) => ({
+    id: "s" + i + "@demo.pk", email: "s" + i + "@demo.pk", name, phone: "9230012345" + i + i, university: "UET Lahore", ref: i % 2 ? "NEA07" : "", refValid: !!(i % 2), expected: i % 2 ? 1000 : 1500,
+    types: i ? ["Main Event"] : ["Main Event", "Competitions"], competitions: i ? [] : ["Qirat"], ts: new Date(Date.now() - i * 36e5).toISOString(),
+    forms: [{ form: "Main Event", ts: new Date().toISOString(), answers: [["Full Name", name], ["Payment method", "JazzCash"]], files: [] }],
+    payment: st === "Pending" ? null : { status: st, amount: st === "Confirmed" ? 1500 : 0, method: "JazzCash", note: "", ticket: t, checkedInAt: "" } })));
+  N.demoRegs = () => ({ ok: true, demo: true, generatedAt: new Date().toISOString(), quota: 87, people: regDemo() });
   N.demoPost = async (p) => {
-    await new Promise((r) => setTimeout(r, 300));
+    if (p.action === "registrations") return N.demoRegs();
+    if (p.action === "confirmPayment" || p.action === "setPayment" || p.action === "resendTicket") {
+      const x = regDemo().find((r) => r.id === p.id), old = x.payment || {};
+      if (p.action === "confirmPayment") x.payment = { status: "Confirmed", amount: Number(p.amount), method: p.method, note: p.note, ticket: old.ticket || "NQ-DEMO" + (10 + regDemo().indexOf(x)), checkedInAt: "" };
+      if (p.action === "setPayment") x.payment = { ...old, status: p.status, note: p.note, ticket: old.ticket || "" };
+      return { ok: true, payment: x.payment, emailed: p.action !== "setPayment" };
+    }
+    if (p.action === "gateLookup") { const q = String(p.q).toLowerCase(); return { ok: true, results: regDemo().filter((r) => (r.name + " " + r.phone + " " + ((r.payment || {}).ticket || "")).toLowerCase().includes(q)).map((r) => { const y = r.payment || {}; return { id: r.id, name: r.name, university: r.university, phoneEnd: r.phone.slice(-4), types: r.types, paid: y.status === "Confirmed", checkedInAt: y.checkedInAt || "" }; }) }; }
+    if (p.action === "gateCheckIn") { const x = regDemo().find((r) => r.id === p.id); x.payment = x.payment || { status: "Pending", amount: 0 }; x.payment.checkedInAt = new Date().toISOString(); return { ok: true, checkedInAt: x.payment.checkedInAt }; }
+    if (p.action === "gateWalkIn") return { ok: true, checkedInAt: new Date().toISOString() };
     if (p.action === "resetRequest") return String(p.user || "").trim() ? { ok: true, demo: true, sentTo: "st•••@demo.pk" } : { ok: false, message: "Enter your username." };
     if (p.action === "resetConfirm") {
       if (String(p.code || "").length !== 6) return { ok: false, message: "That code is not correct. (Demo: any 6 digits work.)" };

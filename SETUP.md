@@ -43,6 +43,11 @@ Activity is only recorded from the moment the updated script is deployed. Earlie
 
 **Updating the script:** paste the new `Code.gs` but **keep your own `ADMIN_KEY` line**. Save (no need to run `setup` again; the new tabs create themselves), then **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. The `/exec` URL stays the same.
 
+## Payments, tickets and event-day attendance
+- **Dashboard → Registrations & payments** lists everyone from all forms. Open a person, check the money in your JazzCash / bank statement, then **Confirm payment**. They get a ticket code + QR by email and in their portal. Results are saved in the **Payments** tab.
+- **checkin.html** records who came (paid or not; nobody is stopped). Volunteers sign in with `GATE_PIN` (set it in the Apps Script editor only, 8+ characters), scan the QR or search by name / phone, and add walk-ins. Dashboard filter **Came** + Export CSV gives the attendance list.
+- Updating: paste the new `Code.gs` (keep your `ADMIN_KEY` and `WHATSAPP_APIKEY`, set `GATE_PIN`), run `authorizeAttachments` once and allow permissions (no need to run `setup` again), then deploy a **New version**.
+
 ## 4. Mobile app (Android + iPhone, no app store)
 The site is also an installable app. **Share this link on WhatsApp: `https://www.nuqtaeaghaz.org/install.html`**. The page shows each phone its own steps:
 - **Android (Chrome):** an "Install the app" button, or ⋮ → *Install app*. It appears in the app drawer like any other app.

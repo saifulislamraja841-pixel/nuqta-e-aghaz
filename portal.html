@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261123c"><link rel="stylesheet" href="assets/app.css?v=20261123c"><link rel="stylesheet" href="assets/mobile.css?v=20261123c">
+<link rel="stylesheet" href="assets/style.css?v=20261203a"><link rel="stylesheet" href="assets/app.css?v=20261203a"><link rel="stylesheet" href="assets/mobile.css?v=20261203a">
 </head>
 <body class="app">
 <div class="aurora"></div><canvas id="dots"></canvas><div class="grain"></div>
@@ -69,6 +69,8 @@
     </div>
   </form>
 
+  <div class="panel" id="ticket" style="margin-bottom:18px"></div>
+
   <div class="row r-1-1" id="mid"></div>
 
   <div class="row r-1-2" id="contact">
@@ -94,8 +96,9 @@
   </div>
 </div>
 
-<script src="config.js?v=20261123c"></script>
-<script src="assets/core.js?v=20261123c"></script>
+<script src="config.js?v=20261203a"></script>
+<script src="assets/core.js?v=20261203a"></script>
+<script src="assets/vendor/qrcode.js?v=20261203a"></script>
 <script>
 (function(){
   const N = Nuqta, C = N.C; let CRED = N.store.get("nuqta_portal") || N.session.get("nuqta_portal");   // stays signed in (token lasts 14 days)
@@ -238,7 +241,23 @@
     N.$("#ann").innerHTML = list.map(a=>`<div class="ann"><div class="h">${a.pinned?`<span class="badge gold">${N.icon("pinned")}Pinned</span>`:""}<b>${N.esc(a.title)}</b></div>
       <p>${N.esc(a.message)}</p>${a.link?`<a href="${N.esc(a.link)}" target="_blank" rel="noopener" style="color:var(--lilac);font-size:13px">${N.esc(a.link)}</a>`:""}
       <div class="m"><span class="badge">${N.esc(N.audienceLabel(a.audience).replace(/^Personal · .*/,"For you"))}</span>${N.timeAgo(a.ts)}</div></div>`).join("") || '<div class="empty">No announcements yet. Check back closer to the event.</div>';
+    renderTicket(d.payment, P);
     renderMsgs(d.messages);
+  }
+
+  /* payment status + entry ticket */
+  function renderTicket(pay, P){
+    const el = N.$("#ticket"); el.hidden = !pay; if (!pay) return;
+    if (pay.status === "Confirmed" && pay.ticket) {
+      const q = qrcode(0, "M"); q.addData(pay.ticket); q.make();
+      el.innerHTML = `<div class="ticket"><img src="${q.createDataURL(6, 12)}" alt="Ticket QR code"><div><span class="badge ok">✓ Payment confirmed</span>
+        <div class="tcode">${N.esc(pay.ticket)}</div><p><b>${N.esc(P.name || "")}</b> · PKR ${N.fmt(pay.amount)} received</p>
+        <p class="sub">${pay.checkedInAt ? "Your arrival has been recorded." : "Show this at the entrance. Take a screenshot in case there is no internet."}</p></div></div>`;
+    } else if (pay.status === "Rejected") {
+      el.innerHTML = `<h3>Payment not verified</h3><span class="badge no">✕ Action needed</span><p class="sub" style="margin-top:10px">${N.esc(pay.note || "We could not verify your payment.")} Send your payment proof through "Ask the team" below.</p>`;
+    } else {
+      el.innerHTML = `<h3>Entry ticket</h3><span class="badge gold">Payment not confirmed yet</span><p class="sub" style="margin-top:10px">Once the team verifies your payment, your QR ticket appears here and is emailed to you.</p>`;
+    }
   }
 
   /* messages to the team */

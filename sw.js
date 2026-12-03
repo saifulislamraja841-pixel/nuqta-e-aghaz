@@ -3,7 +3,7 @@
    - Styles, scripts, images: served from the saved copy and refreshed in the background.
    - Google (Apps Script, Forms) and other sites: never cached, always live.
    Change VERSION whenever you deploy big changes, to clear old saved copies. */
-const VERSION = "nuqta-app-20261123c";
+const VERSION = "nuqta-app-20261203a";
 const SHELL = [
   "/app.html", "/index.html", "/portal.html", "/install.html", "/offline.html",
   "/about.html", "/competitions.html", "/talent.html", "/ambassadors.html", "/stalls.html", "/sponsors.html", "/faq.html",
@@ -24,7 +24,7 @@ self.addEventListener("fetch", (e) => {
   const sameSite = url.origin === self.location.origin;
   const fonts = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (!sameSite && !fonts) return;                         // Apps Script, Google Forms, WhatsApp… always live
-  if (sameSite && /^\/(dashboard\.html|apps-script\/)/.test(url.pathname)) return;   // team dashboard: never cached
+  if (sameSite && /^\/(dashboard\.html|checkin\.html|apps-script\/)/.test(url.pathname)) return;   // team dashboard: never cached
 
   if (req.mode === "navigate") {                            // pages: network first, saved copy offline
     e.respondWith(

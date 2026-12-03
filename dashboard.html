@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261123c"><link rel="stylesheet" href="assets/app.css?v=20261123c"><link rel="stylesheet" href="assets/mobile.css?v=20261123c">
+<link rel="stylesheet" href="assets/style.css?v=20261203a"><link rel="stylesheet" href="assets/app.css?v=20261203a"><link rel="stylesheet" href="assets/mobile.css?v=20261203a">
 </head>
 <body class="app">
 <div class="aurora"></div><div class="grain"></div>
@@ -36,6 +36,7 @@
   <aside class="side">
     <div class="brand"><a href="index.html"><img src="assets/logo.png" alt="Nuqta-e-Aghaz"></a><small>Team dashboard</small></div>
     <a class="tab active" data-view="overview" data-icon="grid">Overview</a>
+    <a class="tab" data-view="regs" data-icon="check">Registrations &amp; payments <span class="cnt" id="payBadge"></span></a>
     <a class="tab" data-view="ambassadors" data-icon="users">Ambassadors</a>
     <a class="tab" data-view="competitions" data-icon="trophy">Competitions & Awards</a>
     <a class="tab" data-view="announce" data-icon="bell">Announcements</a>
@@ -67,6 +68,23 @@
       <div class="row r-1-1">
         <div class="panel"><h3>Main-event registrations by university</h3><div class="sub">Top institutions</div><div class="hbars" id="uniBars"></div></div>
         <div class="panel"><h3>Latest registrations</h3><div class="sub">Across all forms</div><div class="feed" id="recent"></div></div>
+      </div>
+    </section>
+
+    <!-- REGISTRATIONS & PAYMENTS -->
+    <section class="view" id="v-regs">
+      <div class="topbar"><h1>Registrations &amp; payments</h1><span class="meta" id="regUpdated"></span>
+        <a class="btn btn-ghost btn-sm" href="checkin.html" target="_blank">Event attendance ↗</a>
+        <button class="btn btn-ghost btn-sm" id="regRefresh"><span data-icon="refresh"></span>Refresh</button>
+        <button class="btn btn-ghost btn-sm" id="regCsv"><span data-icon="download"></span>Export CSV</button></div>
+      <div class="kpis" id="regKpis"></div>
+      <div class="panel" id="regDetail" hidden></div>
+      <div class="panel">
+        <div class="panel-head"><div><h3>Everyone who registered</h3><div class="sub" id="regCount">Loading…</div></div>
+          <div class="inline"><select class="select" id="regType" style="width:auto"><option value="">All forms</option><option>Main Event</option><option>Competitions</option><option>Talent Award</option><option>Ambassadors</option><option>Stalls</option><option>Walk-in</option></select>
+          <input class="input" id="regSearch" placeholder="Search name, phone, email, ticket" style="max-width:260px"></div></div>
+        <div class="seg act-seg" id="regFilter"></div>
+        <div class="tbl-wrap"><table class="t" id="regTable"></table></div>
       </div>
     </section>
 
@@ -130,23 +148,26 @@
   </main>
 </div>
 
-<script src="config.js?v=20261123c"></script>
-<script src="assets/core.js?v=20261123c"></script>
+<script src="config.js?v=20261203a"></script>
+<script src="assets/core.js?v=20261203a"></script>
+<script src="assets/payments.js?v=20261203a"></script>
 <script>
 (function(){
-  const N = Nuqta; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;
+  const N = Nuqta; let REGS; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;
   /* Last data seen on this device, so the dashboard opens instantly and refreshes in the background */
   const CACHE = "nuqta_dash_cache";
   const cacheGet = k => { const c = N.store.get(CACHE); return c && c.key === KEY.slice(-6) ? c[k] : null; };
   const cacheSet = (k, v) => { try { const c = N.store.get(CACHE) || {}; if (c.key !== KEY.slice(-6)) { for (const x in c) delete c[x]; } c.key = KEY.slice(-6); c[k] = v; N.store.set(CACHE, c); } catch(e){} };
   const signOut = () => { N.store.del("nuqta_admin"); N.session.del("nuqta_admin"); N.store.del(CACHE); };
   N.hydrateIcons();
+  REGS = NuqtaPayments(() => KEY);
   N.$("#loginHint").textContent = N.isDemo() ? "Demo mode: no backend connected yet, so any key opens sample data." : "";
 
   async function load(){
     const d = await N.api("stats", { key: KEY });
     DATA = d; render(); cacheSet("stats", d);
     loadMessages().catch(()=>{});
+    REGS.load().catch(()=>{});
   }
   N.$("#loginForm").addEventListener("submit", async e=>{
     e.preventDefault(); KEY = N.$("#key").value.trim(); N.$("#loginErr").textContent = "";
@@ -181,6 +202,7 @@
     N.$$(".view").forEach(v=>v.classList.toggle("active", v.id === "v-" + t.dataset.view));
     scrollTo({top:0}); if (t.dataset.view === "overview") drawLine();
     if (t.dataset.view === "activity") loadActivity();
+    if (t.dataset.view === "regs") REGS.load();
     if (t.dataset.view === "messages") loadMessages().catch(()=>{});
   }));
 

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Event Attendance · Nuqta-e-Aghaz</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/favicon.png"><meta name="theme-color" content="#0a0926">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css?v=20261203a"><link rel="stylesheet" href="assets/app.css?v=20261203a">
+<style>
+.gate{max-width:520px;margin:0 auto;padding:20px 16px 60px}
+video{width:100%;border-radius:16px;background:#000;margin-top:12px}
+.res{border-radius:18px;padding:18px;margin-top:14px;border:2px solid}
+.res h2{font-size:24px;margin-bottom:6px}
+.green{border-color:#4fd1a1;background:rgba(79,209,161,.14)}
+.red{border-color:#ff6b8a;background:rgba(255,107,138,.14)}
+.amber{border-color:#e3bf6a;background:rgba(227,191,106,.14)}
+.res .btn{margin-top:12px}
+</style>
+</head>
+<body class="app">
+<div class="gate">
+  <h1 style="margin-bottom:14px">Event attendance</h1>
+  <form class="panel" id="pinForm">
+    <div class="field"><label for="who">Your name</label><input class="input" id="who" required maxlength="40"></div>
+    <div class="field"><label for="pin">Gate PIN</label><input class="input" id="pin" type="password" required></div>
+    <button class="btn btn-primary btn-block">Start</button>
+  </form>
+  <div id="main" hidden>
+    <button class="btn btn-primary btn-block" id="scan">Scan ticket QR</button>
+    <video id="cam" playsinline muted hidden></video>
+    <form id="find" class="inline" style="margin-top:12px;flex-wrap:nowrap"><input class="input" id="q" placeholder="Name, phone or ticket code"><button class="btn btn-ghost">Search</button></form>
+    <div id="out"></div>
+    <details class="panel" id="walkBox" style="margin-top:14px"><summary style="cursor:pointer">Not registered? Add them here</summary>
+      <form id="walk" style="margin-top:14px"><input class="input field" id="wName" placeholder="Full name" required minlength="3" maxlength="80">
+        <input class="input field" id="wPhone" placeholder="Phone number" type="tel" required><input class="input field" id="wUni" placeholder="University" maxlength="80">
+        <button class="btn btn-primary btn-block">Save and mark as came</button></form></details>
+    <p style="margin-top:18px"><button class="link-btn" id="out2">Sign out</button></p>
+  </div>
+</div>
+<script src="config.js?v=20261203a"></script>
+<script src="assets/core.js?v=20261203a"></script>
+<script src="assets/vendor/jsQR.js?v=20261203a"></script>
+<script>
+(function(){
+  const N = Nuqta; let S = N.session.get("nuqta_gate"), stream = null, last = "";
+  const show = () => { N.$("#pinForm").hidden = !!S; N.$("#main").hidden = !S; };
+  N.$("#pinForm").addEventListener("submit", e => { e.preventDefault(); S = { who: N.$("#who").value.trim(), pin: N.$("#pin").value.trim() }; N.session.set("nuqta_gate", S); show(); });
+  N.$("#out2").addEventListener("click", () => { N.session.del("nuqta_gate"); location.reload(); });
+  const time = s => s ? new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  const box = (cls, title, body) => `<div class="res ${cls}"><h2>${title}</h2>${body}</div>`;
+  async function post(p) {
+    const r = await N.post(Object.assign({ pin: S.pin, by: S.who }, p));
+    if (r.auth) { alertBox(r.message); N.session.del("nuqta_gate"); S = null; show(); }
+    return r;
+  }
+  const alertBox = m => { N.$("#out").innerHTML = box("red", "Stop", `<p>${N.esc(m)}</p>`); N.toast(m); };
+  async function search(q) {
+    last = q; N.$("#out").innerHTML = '<p style="margin-top:16px">Checking…</p>';
+    try {
+      const r = await post({ action: "gateLookup", q });
+      if (!r.ok) return alertBox(r.message);
+      if (!r.results.length) return N.$("#out").innerHTML = box("red", "Not found", "<p>Add them with the form below.</p>");
+      N.$("#out").innerHTML = r.results.map(p => {
+        const who = `<p><b>${N.esc(p.name)}</b><br>${N.esc(p.university)} · phone ends ${N.esc(p.phoneEnd)}<br>${N.esc(p.types.join(", "))}<br>${p.paid ? "Paid ✓" : "Payment not confirmed"}</p>`;
+        if (p.checkedInAt) return box("amber", "Already recorded", who + `<p>Came at ${time(p.checkedInAt)}.</p>`);
+        return box("green", "Registered", who + `<button class="btn btn-gold btn-block" data-in="${N.esc(p.id)}">Mark as came</button>`);
+      }).join("");
+    } catch (e) { alertBox("No connection: " + e.message + ". Write the name on paper."); }
+  }
+  N.$("#find").addEventListener("submit", e => { e.preventDefault(); stop(); const q = N.$("#q").value.trim(); if (q) search(q); });
+  N.$("#out").addEventListener("click", async e => {
+    const b = e.target.closest("[data-in]"); if (!b) return; b.disabled = true; b.textContent = "Saving…";
+    try {
+      const r = await post({ action: "gateCheckIn", id: b.dataset.in });
+      const card = b.closest(".res");
+      if (r.ok) { card.className = "res green"; card.innerHTML = `<h2>✓ Recorded</h2><p>${r.already ? "Already recorded at" : "Came at"} ${time(r.checkedInAt)}</p>`; }
+      else { card.className = "res red"; card.innerHTML = `<h2>Not saved</h2><p>${N.esc(r.message)}</p>`; }
+    } catch (err) { b.disabled = false; b.textContent = "Try again"; }
+  });
+  N.$("#walk").addEventListener("submit", async e => {
+    e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true;
+    try {
+      const r = await post({ action: "gateWalkIn", name: N.$("#wName").value, phone: N.$("#wPhone").value, university: N.$("#wUni").value });
+      if (r.ok) { e.target.reset(); N.$("#walkBox").open = false; N.$("#out").innerHTML = box("green", "✓ Recorded", "<p>Walk-in saved.</p>"); }
+      else if (!r.auth) N.toast(r.message);
+    } catch (err) { N.toast("No connection. Write the name on paper."); }
+    b.disabled = false;
+  });
+  function stop() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; N.$("#cam").hidden = true; N.$("#scan").textContent = "Scan ticket QR"; }
+  N.$("#scan").addEventListener("click", async () => {
+    if (stream) return stop();
+    const v = N.$("#cam");
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
+    catch (e) { return alertBox("Camera not available. Type the ticket code instead."); }
+    v.srcObject = stream; v.hidden = false; await v.play(); N.$("#scan").textContent = "Stop camera"; N.$("#out").innerHTML = "";
+    const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+    (function tick() {
+      if (!stream) return;
+      if (v.videoWidth) {
+        c.width = v.videoWidth; c.height = v.videoHeight; g.drawImage(v, 0, 0);
+        const hit = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+        if (hit && /NQ-[A-Z0-9]{6}/i.test(hit.data)) { stop(); if (navigator.vibrate) navigator.vibrate(100); return search(hit.data.match(/NQ-[A-Z0-9]{6}/i)[0]); }
+      }
+      setTimeout(tick, 180);
+    })();
+  });
+  show();
+})();
+</script>
+</body>
+</html>
