@@ -256,3 +256,6 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px}
   #regTable .reg-name{max-width:none}
   .reg-btns{min-width:0}
 }
+.scan{font-size:12.5px;margin-top:6px;color:var(--muted);overflow-wrap:anywhere;max-width:300px}
+.scan.good{color:var(--ok)}
+.scan.bad{color:var(--gold)}
