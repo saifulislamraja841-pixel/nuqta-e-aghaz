@@ -10,6 +10,74 @@ window.NuqtaPayments = function (getKey) {
   async function call(payload) { const r = await N.post(Object.assign({ key: getKey() }, payload)); if (r.ok === false) throw new Error(r.message || "Failed"); return r; }
 
   let busy = false;
+  /* ---- uploaded screenshots: hover for a preview, click for full size ---- */
+  const cache = new Map();                                   // fileId -> promise of {mime, url}
+  const isImg = m => /^image\/(png|jpe?g|webp|gif)$/.test(m);
+  const payFile = x => /pay|screen|receipt|transaction|proof|fee/i.test(x.label);
+  const filesOf = p => p.forms.flatMap(f => f.files).sort((a, b) => payFile(b) - payFile(a));      // payment screenshot first
+  const noAccess = id => `<div class="pv-msg">This screenshot is locked. The organisation Google account (which owns the forms) must share its upload folder with the account that runs the script.<br><a href="https://drive.google.com/open?id=${encodeURIComponent(id)}" target="_blank" rel="noopener">Open in Drive ↗</a></div>`;
+  const failed = (id, e) => /cannot open/i.test(e.message) ? noAccess(id) : `<div class="pv-msg">${N.esc(e.message)}</div>`;
+  function file(id) {
+    if (!cache.has(id)) {
+      const job = call({ action: "proof", fileId: id }).then(r => {
+        const bytes = Uint8Array.from(atob(r.data), c => c.charCodeAt(0));
+        return { mime: r.mime, url: URL.createObjectURL(new Blob([bytes], { type: isImg(r.mime) || r.mime === "application/pdf" ? r.mime : "application/octet-stream" })) };
+      });
+      job.catch(() => cache.delete(id));                     // try again next time
+      cache.set(id, job);
+    }
+    return cache.get(id);
+  }
+  const pop = document.createElement("div"); pop.className = "pv-pop"; pop.hidden = true; document.body.appendChild(pop);
+  const box = document.createElement("div"); box.className = "pv-box"; box.hidden = true; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); document.body.appendChild(box);
+  let hoverT = 0, hoverId = "", view = null;
+  function hidePop() { clearTimeout(hoverT); hoverId = ""; pop.hidden = true; }
+  function hover(el, id) {
+    hidePop(); hoverId = id;
+    hoverT = setTimeout(async () => {
+      const place = () => { const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+        pop.style.left = Math.max(8, r.left - w - 12 > 0 ? r.left - w - 12 : Math.min(r.right + 12, innerWidth - w - 8)) + "px";
+        pop.style.top = Math.max(8, Math.min(r.top + r.height / 2 - h / 2, innerHeight - h - 8)) + "px"; };
+      pop.innerHTML = '<div class="pv-msg">Loading screenshot…</div>'; pop.hidden = false; place();
+      try { const f = await file(id); if (hoverId !== id) return;
+        pop.innerHTML = isImg(f.mime) ? `<img src="${f.url}" alt="Preview">` : '<div class="pv-msg">Not an image. Click to open it.</div>';
+        const img = pop.querySelector("img"); if (img) img.onload = place; }
+      catch (e) { if (hoverId !== id) return; pop.innerHTML = failed(id, e); }
+      place();
+    }, 250);
+  }
+  async function show() {
+    const v = view, x = v.files[v.i];
+    box.innerHTML = `<div class="pv-bar"><b>${N.esc(v.name)}</b><span>${N.esc(x.label)}${v.files.length > 1 ? ` · ${v.i + 1} of ${v.files.length}` : ""}</span>
+      ${v.files.length > 1 ? '<button class="btn btn-ghost btn-sm" data-pv="prev">‹ Previous</button><button class="btn btn-ghost btn-sm" data-pv="next">Next ›</button>' : ""}
+      <a class="btn btn-ghost btn-sm" href="https://drive.google.com/open?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">Drive ↗</a>
+      <button class="btn btn-primary btn-sm" data-pv="close">Close</button></div><div class="pv-body"><div class="pv-msg">Loading…</div></div>`;
+    const body = box.querySelector(".pv-body");
+    try { const f = await file(x.id); if (view !== v || v.files[v.i] !== x) return;
+      body.innerHTML = isImg(f.mime) ? `<img src="${f.url}" alt="${N.esc(x.label)}" title="Click to zoom">` : f.mime === "application/pdf" ? `<iframe src="${f.url}" title="${N.esc(x.label)}"></iframe>` : '<div class="pv-msg">This file cannot be previewed. Use Drive.</div>'; }
+    catch (e) { if (view === v) body.innerHTML = failed(x.id, e); }
+  }
+  function openBox(id, fileId) {
+    const p = DATA.people.find(x => x.id === id); if (!p) return; hidePop();
+    const files = filesOf(p); view = { name: p.name || p.email, files, i: Math.max(0, files.findIndex(x => x.id === fileId)) };
+    box.hidden = false; document.body.style.overflow = "hidden"; show();
+  }
+  function closeBox() { view = null; box.hidden = true; document.body.style.overflow = ""; }
+  const step = d => { view.i = (view.i + d + view.files.length) % view.files.length; show(); };
+  box.addEventListener("click", e => {
+    const b = e.target.closest("[data-pv]");
+    if (b) return b.dataset.pv === "close" ? closeBox() : step(b.dataset.pv === "next" ? 1 : -1);
+    if (e.target.tagName === "IMG") return e.target.parentElement.classList.toggle("zoom");
+    if (e.target.classList.contains("pv-body")) closeBox();
+  });
+  addEventListener("keydown", e => { if (!view) return; if (e.key === "Escape") closeBox(); if (view && view.files.length > 1 && /Arrow(Left|Right)/.test(e.key)) step(e.key === "ArrowRight" ? 1 : -1); });
+  for (const sel of ["#regTable", "#regDetail"]) {
+    N.$(sel).addEventListener("mouseover", e => { const b = e.target.closest("[data-shot]"); if (b && !b.contains(e.relatedTarget) && matchMedia("(hover: hover)").matches) hover(b, b.dataset.shot); });
+    N.$(sel).addEventListener("mouseout", e => { const b = e.target.closest("[data-shot]"); if (b && !b.contains(e.relatedTarget)) hidePop(); });
+    N.$(sel).addEventListener("click", e => { const b = e.target.closest("[data-shot]"); if (b) openBox(b.dataset.person, b.dataset.shot); });
+  }
+  const shotBtn = (p, x, text) => `<button type="button" class="btn btn-sm btn-ghost" data-shot="${N.esc(x.id)}" data-person="${N.esc(p.id)}">${text}</button>`;
+
   async function load() {
     if (busy) return; busy = true;                       // never stack slow requests
     if (!DATA) N.$("#regCount").textContent = "Loading… the first time can take up to 2 minutes";
@@ -42,15 +110,15 @@ window.NuqtaPayments = function (getKey) {
     N.$("#regTable").innerHTML = `<thead><tr><th>Name</th><th>Registered</th><th>Phone</th><th>University</th><th>Registered for</th><th>Referral</th><th class="num">Due</th><th>Payment</th><th></th></tr></thead><tbody>` +
       (shown.map(p => `<tr><td>${N.esc(p.name || "(no name)")}<small>${N.esc(p.email)}</small></td><td style="white-space:nowrap">${when(p.ts)}</td><td>${p.phone ? `<a href="https://wa.me/${wa(p.phone)}" target="_blank" rel="noopener">${N.esc(p.phone)}</a>` : ""}</td>
       <td>${N.esc(p.university)}</td><td>${N.esc(p.types.join(", "))}<small>${N.esc(p.competitions.join(", "))}</small></td><td class="code">${N.esc(p.ref)}${p.ref && !p.refValid ? "<small>unknown code</small>" : ""}</td>
-      <td class="num">${p.expected ? N.fmt(p.expected) : "—"}</td><td>${badge(p)}<small>${N.esc((p.payment && p.payment.ticket && st(p) === "Confirmed") ? p.payment.ticket : "")}${p.forms.some(f => f.files.length) ? " 📎 file" : ""}</small></td>
-      <td><button class="btn btn-sm btn-ghost" data-open="${N.esc(p.id)}">Open</button></td></tr>`).join("") || '<tr><td colspan="9" class="empty">Nobody here.</td></tr>') + "</tbody>";
+      <td class="num">${p.expected ? N.fmt(p.expected) : "—"}</td><td>${badge(p)}<small>${N.esc((p.payment && p.payment.ticket && st(p) === "Confirmed") ? p.payment.ticket : "")}</small></td>
+      <td style="white-space:nowrap">${filesOf(p).length ? shotBtn(p, filesOf(p)[0], payFile(filesOf(p)[0]) ? "📷 Screenshot" : "📎 File") + " " : ""}<button class="btn btn-sm btn-ghost" data-open="${N.esc(p.id)}">Open</button></td></tr>`).join("") || '<tr><td colspan="9" class="empty">Nobody here.</td></tr>') + "</tbody>";
   }
   function detail() {
     const el = N.$("#regDetail"), p = DATA.people.find(x => x.id === open); el.hidden = !p; if (!p) return;
     const y = p.payment || {}, ok = st(p) === "Confirmed";
     el.innerHTML = `<div class="panel-head"><div><h3>${N.esc(p.name || p.email)} ${badge(p)}</h3><div class="sub">${N.esc([p.email, p.phone, p.university].filter(Boolean).join(" · "))}</div></div><button class="btn btn-ghost btn-sm" data-a="close">Close</button></div>
     <div class="rd-grid"><div>${p.forms.map(f => `<h3 style="margin-top:10px">${N.esc(f.form)} <small class="sub">${when(f.ts)}</small></h3>${f.answers.map(a => `<div class="rd-q"><span>${N.esc(a[0])}</span><div>${N.esc(a[1])}</div></div>`).join("")}
-      ${f.files.map(x => `<div class="proof"><button class="btn btn-ghost btn-sm" data-proof="${N.esc(x.id)}">View file: ${N.esc(x.label)}</button> <a href="https://drive.google.com/open?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">Open in Drive ↗</a><div></div></div>`).join("")}`).join("")}</div>
+      ${f.files.map(x => `<div class="proof">${shotBtn(p, x, "🔍 View big: " + N.esc(x.label))} <a href="https://drive.google.com/open?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">Open in Drive ↗</a></div>`).join("")}`).join("")}</div>
     <div><div class="field"><label>Amount received (PKR)</label><input class="input" id="rdAmt" type="number" min="0" value="${y.amount || p.expected || ""}"></div>
       <div class="field"><label>Paid by</label><select class="select" id="rdMethod">${["JazzCash", "Easypaisa", "Bank transfer", "Cash", "Complimentary", "Other"].map(m => `<option ${y.method === m ? "selected" : ""}>${m}</option>`).join("")}</select></div>
       <div class="field"><label>Transaction ID / note (the reason, if rejecting)</label><input class="input" id="rdNote" maxlength="300" value="${N.esc(y.note || "")}"></div>
@@ -61,14 +129,6 @@ window.NuqtaPayments = function (getKey) {
       ${st(p) !== "Pending" ? `<button class="btn btn-sm ${arm === "undo" ? "btn-gold" : "btn-ghost"}" data-a="undo">${arm === "undo" ? "Click again to undo" : "Undo (not confirmed)"}</button>` : ""}</div></div></div>`;
   }
   N.$("#regDetail").addEventListener("click", async e => {
-    const pr = e.target.closest("[data-proof]");
-    if (pr) {
-      const slot = pr.parentElement.querySelector("div"); slot.textContent = "Loading…";
-      try { const r = await call({ action: "proof", fileId: pr.dataset.proof }), src = `data:${r.mime};base64,${r.data}`;
-        slot.innerHTML = /^image\/(png|jpe?g|webp|gif)$/.test(r.mime) ? `<img src="${src}" alt="Uploaded file">` : "Not an image. Use Open in Drive."; }
-      catch (err) { slot.textContent = err.message; }
-      return;
-    }
     const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a;
     if (a === "close") { open = ""; return detail(); }
     const amount = N.$("#rdAmt").value, method = N.$("#rdMethod").value, note = N.$("#rdNote").value.trim();

@@ -506,7 +506,7 @@
   const regDemo = () => N.demoRegs._d || (N.demoRegs._d = [["Ayesha Raza", "Confirmed", "NQ-DEMO42"], ["Bilal Ahmed", "Pending", ""], ["Hamza Khan", "Rejected", ""], ["Sara Malik", "Pending", ""]].map(([name, st, t], i) => ({
     id: "s" + i + "@demo.pk", email: "s" + i + "@demo.pk", name, phone: "9230012345" + i + i, university: "UET Lahore", ref: i % 2 ? "NEA07" : "", refValid: !!(i % 2), expected: i % 2 ? 1000 : 1500,
     types: i ? ["Main Event"] : ["Main Event", "Competitions"], competitions: i ? [] : ["Qirat"], ts: new Date(Date.now() - i * 36e5).toISOString(),
-    forms: [{ form: "Main Event", ts: new Date().toISOString(), answers: [["Full Name", name], ["Payment method", "JazzCash"]], files: [] }],
+    forms: [{ form: "Main Event", ts: new Date().toISOString(), answers: [["Full Name", name], ["Payment method", "JazzCash"]], files: i < 2 ? [{ id: "demofile" + i, label: "Payment Screenshot" }] : [] }],
     payment: st === "Pending" ? null : { status: st, amount: st === "Confirmed" ? 1500 : 0, method: "JazzCash", note: "", ticket: t, checkedInAt: "" } })));
   N.demoRegs = () => ({ ok: true, demo: true, generatedAt: new Date().toISOString(), quota: 87, people: regDemo() });
   N.demoPost = async (p) => {
@@ -517,6 +517,9 @@
       if (p.action === "setPayment") x.payment = { ...old, status: p.status, note: p.note, ticket: old.ticket || "" };
       return { ok: true, payment: x.payment, emailed: p.action !== "setPayment" };
     }
+    if (p.action === "proof") { if (p.fileId === "demofile1") return { ok: false, message: "The script's Google account cannot open this file." };
+      const c = document.createElement("canvas"); c.width = 720; c.height = 1280; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 720, 1280); g.fillStyle = "#111"; g.font = "bold 44px sans-serif"; g.fillText("SAMPLE screenshot", 140, 200); g.fillText("Rs. 1,500", 250, 320);
+      return { ok: true, mime: "image/png", data: c.toDataURL("image/png").split(",")[1] }; }
     if (p.action === "gateLookup") { const q = String(p.q).toLowerCase(); return { ok: true, results: regDemo().filter((r) => (r.name + " " + r.phone + " " + ((r.payment || {}).ticket || "")).toLowerCase().includes(q)).map((r) => { const y = r.payment || {}; return { id: r.id, name: r.name, university: r.university, phoneEnd: r.phone.slice(-4), types: r.types, paid: y.status === "Confirmed", checkedInAt: y.checkedInAt || "" }; }) }; }
     if (p.action === "gateCheckIn") { const x = regDemo().find((r) => r.id === p.id); x.payment = x.payment || { status: "Pending", amount: 0 }; x.payment.checkedInAt = new Date().toISOString(); return { ok: true, checkedInAt: x.payment.checkedInAt }; }
     if (p.action === "gateWalkIn") return { ok: true, checkedInAt: new Date().toISOString() };
