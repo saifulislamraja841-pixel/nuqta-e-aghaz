@@ -86,7 +86,7 @@ function setup() {
 
 /* Runs on every form submission (installed by setup) */
 function onAnySubmit(e) {
-  CacheService.getScriptCache().removeAll(["stats", "regs"].concat(Object.keys(TABS).map(k => "rows_" + k)));
+  CacheService.getScriptCache().removeAll(["stats"].concat(Object.keys(TABS).map(k => "rows_" + k)));
   refreshAll();
 }
 /* Runs when a new row lands in the Ambassador response sheet */
@@ -129,7 +129,7 @@ function refreshAll() {
   cache.removeAll(["stats"].concat(Object.keys(TABS).map(k => "rows_" + k)));
   Object.keys(TABS).forEach(k => readTab_(k));
   stats_();
-  try { cache.remove("regs"); registrations_(); } catch (e) { Logger.log("Registrations: " + e); }
+  try { formPeople_(true); } catch (e) { Logger.log("Registrations: " + e); }
   try { cache.remove("activity"); activity_(); } catch (e) { Logger.log("Activity: " + e); }   // keep the dashboard's login data ready
 }
 
@@ -644,18 +644,31 @@ function savePay_(p) {
 }
 /* Everyone who filled any form, one entry per person (matched by email, else phone), with all their answers */
 function registrations_() {
-  const hit = bigGet_("regs");
+  const list = formPeople_();
+  walkSheet_().getDataRange().getValues().slice(1).forEach(r => {          // walk-ins are read live, so adding one never makes the gate wait
+    if (!r[0]) return;
+    list.push({ id: String(r[0]), email: "", name: String(r[2]), phone: String(r[3]).replace(/\D/g, ""), university: String(r[4]), ref: "", types: ["Walk-in"], competitions: [],
+      ts: iso_(r[1]), forms: [], refValid: false, expected: TICKET_FEE });
+  });
+  return list.sort((a, b) => b.ts.localeCompare(a.ts));
+}
+/* People from the Google Forms. Reading the forms is slow, so the saved copy is used and
+   refreshAll replaces it in the background (force = true) without ever leaving it empty. */
+function formPeople_(force) {
+  const hit = !force && bigGet_("regs");
   if (hit) return JSON.parse(hit);
   const codes = new Set(ambRows_().map(a => refKey_(a.code)));
   const people = {};
   Object.keys(TABS).forEach(k => {
     if (!FORM_IDS[k]) return;
-    FormApp.openById(FORM_IDS[k]).getResponses().forEach(resp => {
+    const form = FormApp.openById(FORM_IDS[k]), meta = {};                // each question is looked up once, not once per answer
+    form.getItems().forEach(i => (meta[i.getId()] = { t: i.getTitle(), file: i.getType() === FormApp.ItemType.FILE_UPLOAD }));
+    form.getResponses().forEach(resp => {
       let email = String(resp.getRespondentEmail() || "").trim().toLowerCase(), name = "", phone = "", uni = "", ref = "", comp = "";
       const answers = [], files = [];
       resp.getItemResponses().forEach(ir => {
-        const item = ir.getItem(), t = item.getTitle(), raw = ir.getResponse();
-        if (item.getType() === FormApp.ItemType.FILE_UPLOAD) { [].concat(raw || []).forEach(id => files.push({ id: String(id), label: t })); return; }
+        const item = ir.getItem(), id = item.getId(), m = meta[id] || (meta[id] = { t: item.getTitle(), file: item.getType() === FormApp.ItemType.FILE_UPLOAD }), t = m.t, raw = ir.getResponse();
+        if (m.file) { [].concat(raw || []).forEach(id => files.push({ id: String(id), label: t })); return; }
         const v = String(Array.isArray(raw) ? raw.join(", ") : raw == null ? "" : raw).trim();
         if (!v) return;
         answers.push([t, v]);
@@ -680,13 +693,8 @@ function registrations_() {
     p.refValid = !!p.ref && codes.has(refKey_(p.ref));
     p.expected = p.types.length === 1 && p.types[0] === TABS.stall ? 0 : p.refValid ? AMBASSADOR_FEE : TICKET_FEE;
   });
-  walkSheet_().getDataRange().getValues().slice(1).forEach(r => {
-    if (!r[0]) return;
-    list.push({ id: String(r[0]), email: "", name: String(r[2]), phone: String(r[3]).replace(/\D/g, ""), university: String(r[4]), ref: "", types: ["Walk-in"], competitions: [],
-      ts: iso_(r[1]), forms: [], refValid: false, expected: TICKET_FEE });
-  });
   list.sort((a, b) => b.ts.localeCompare(a.ts));
-  bigPut_("regs", JSON.stringify(list), 600);
+  bigPut_("regs", JSON.stringify(list), CACHE_SECONDS);
   return list;
 }
 const iso_ = d => d instanceof Date ? d.toISOString() : String(d || "");
@@ -849,7 +857,6 @@ function gateWalkIn_(pin, name, phone, university, by) {
     const id = "w:" + phone.slice(-10) + ":" + name.toLowerCase().replace(/\s+/g, "-");
     const sh = walkSheet_();
     if (!sh.getDataRange().getValues().some(r => String(r[0]) === id)) sh.appendRow([safeCell_(id), new Date(), safeCell_(name), "'" + phone, safeCell_(university)]);
-    CacheService.getScriptCache().remove("regs");
     return arrive_({ id, name }, by);
   });
 }

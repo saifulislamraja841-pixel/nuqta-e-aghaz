@@ -9,8 +9,12 @@ window.NuqtaPayments = function (getKey) {
   const when = s => s ? new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   async function call(payload) { const r = await N.post(Object.assign({ key: getKey() }, payload)); if (r.ok === false) throw new Error(r.message || "Failed"); return r; }
 
+  let busy = false;
   async function load() {
+    if (busy) return; busy = true;                       // never stack slow requests
+    if (!DATA) N.$("#regCount").textContent = "Loading… the first time can take up to 2 minutes";
     try { DATA = await call({ action: "registrations" }); } catch (e) { N.$("#regCount").textContent = "Could not load: " + e.message + " (is the new Apps Script version deployed?)"; return; }
+    finally { busy = false; }
     N.$("#regUpdated").textContent = "Updated " + new Date(DATA.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     render();
   }
