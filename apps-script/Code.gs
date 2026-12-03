@@ -138,7 +138,7 @@ function refreshAll() {
    Gmail allows about 100 emails a day from a normal account; run again tomorrow if it stops. */
 function emailLoginsToExistingAmbassadors() {
   const n = syncAmbassadors_(true, true);
-  Logger.log("Emails sent: " + n + ". Remaining Gmail quota today: " + MailApp.getRemainingDailyQuota());
+  Logger.log("Emails sent: " + n + ". Remaining Gmail quota today: " + mailLeft_());
 }
 
 /* -------------------- participant logins -------------------- */
@@ -189,7 +189,7 @@ function syncParticipants_(sendEmail) {
     let sent = 0;
     if (sendEmail) rows.forEach((r, i) => {
       if (r[4] || /skip|stop/i.test(String(r[5])) || !(backfill || fresh.has(i))) return;
-      if (MailApp.getRemainingDailyQuota() <= MAIL_RESERVE) return;
+      if (mailLeft_() <= MAIL_RESERVE) return;
       if (sendParticipantEmail_(r[0], r[1], r[3], r[2])) { r[4] = new Date(); sh.getRange(i + 2, 5).setValue(r[4]); sent++; }
     });
     if (backfill && rows.every(r => r[4] || /skip|stop/i.test(String(r[5])))) pr.deleteProperty("PART_BACKFILL");
@@ -207,7 +207,7 @@ function emailLoginsToExistingParticipants() {
 function sendParticipantEmail_(to, name, pass, forms) {
   try {
     const portal = SITE_URL + "portal.html";
-    MailApp.sendEmail({
+    mail_({
       to: String(to).trim(),
       subject: "Your Nuqta-e-Aghaz Portal Login",
       htmlBody: "Assalam o Alaikum " + (name || "") + ",<br><br>Thank you for registering for Nuqta-e-Aghaz 2026" + (forms ? " (" + forms + ")" : "") + ". " +
@@ -220,6 +220,43 @@ function sendParticipantEmail_(to, name, pass, forms) {
     });
     return true;
   } catch (err) { Logger.log("Email failed: " + err); return false; }
+}
+
+/* -------------------- SENDING EMAIL: Gmail first, Brevo when Gmail's daily limit is used up -------------------- */
+/* Brevo is optional. To switch it on: Project Settings → Script properties → add BREVO_KEY (your Brevo API key)
+   and BREVO_SENDER (the sender email verified in Brevo). The key is never written in this file. */
+const BREVO_DAILY = 300;
+function brevo_() {
+  const pr = PropertiesService.getScriptProperties(), key = String(pr.getProperty("BREVO_KEY") || "").trim(), from = String(pr.getProperty("BREVO_SENDER") || "").trim();
+  return key && from ? { key, from } : null;
+}
+function brevoUsed_() {
+  const v = String(PropertiesService.getScriptProperties().getProperty("BREVO_COUNT") || "").split(":");
+  return v[0] === new Date().toISOString().slice(0, 10) ? Number(v[1]) || 0 : 0;
+}
+function mailLeft_() { return MailApp.getRemainingDailyQuota() + (brevo_() ? Math.max(0, BREVO_DAILY - brevoUsed_()) : 0); }
+function mail_(m) {
+  const b = MailApp.getRemainingDailyQuota() > 0 ? null : brevo_();
+  if (!b) return MailApp.sendEmail(m);
+  brevoSend_(b, m);
+}
+function brevoSend_(b, m) {
+  const body = { sender: { email: b.from, name: m.name || "Nuqta-e-Aghaz" }, to: [{ email: String(m.to).trim() }], subject: m.subject };
+  if (m.htmlBody) body.htmlContent = m.htmlBody; else body.textContent = m.body;
+  if (m.inlineImages && m.inlineImages.qr) {          // Brevo has no inline pictures: attach the QR instead
+    body.htmlContent = body.htmlContent.replace(/<img src='cid:qr'[^>]*>/, "Your QR code is attached to this email.");
+    body.attachment = [{ name: "ticket.png", content: Utilities.base64Encode(m.inlineImages.qr.getBytes()) }];
+  }
+  const res = UrlFetchApp.fetch("https://api.brevo.com/v3/smtp/email", { method: "post", contentType: "application/json", headers: { "api-key": b.key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+  if (res.getResponseCode() >= 300) throw new Error("Brevo " + res.getResponseCode() + ": " + res.getContentText().slice(0, 300));
+  PropertiesService.getScriptProperties().setProperty("BREVO_COUNT", new Date().toISOString().slice(0, 10) + ":" + (brevoUsed_() + 1));
+}
+/* Run once from the editor after adding the two properties: a test email goes to your sender address through Brevo. */
+function testBrevo() {
+  const b = brevo_();
+  if (!b) return Logger.log("Add BREVO_KEY and BREVO_SENDER in Project Settings, Script properties, first.");
+  brevoSend_(b, { to: b.from, subject: "Nuqta-e-Aghaz: Brevo backup is working", body: "This test was sent through Brevo." });
+  Logger.log("Sent. Check the inbox (and spam) of " + b.from);
 }
 
 /* -------------------- ambassador reference numbers -------------------- */
@@ -308,7 +345,7 @@ function syncAmbassadors_(sendEmail, includeOld) {
       const firstRef = keys.map(k => seen[k]).find(Boolean);
       if (!ref && firstRef) {                               // repeat sign-up: no new number
         if (!status) set(r, "status", "Duplicate of " + firstRef);
-        if (sendEmail && !cell(r, "sent") && r[C.ts] instanceof Date && r[C.ts].getTime() > from && MailApp.getRemainingDailyQuota() > 0) {
+        if (sendEmail && !cell(r, "sent") && r[C.ts] instanceof Date && r[C.ts].getTime() > from && mailLeft_() > 0) {
           const orig = rows.find(o => cell(o, "ref") === firstRef);
           if (sendLoginEmail_(cell(r, "email"), cell(r, "name"), firstRef, orig ? cell(orig, "pass") : "", true)) { set(r, "sent", new Date()); sent++; }
         }
@@ -322,7 +359,7 @@ function syncAmbassadors_(sendEmail, includeOld) {
       keys.forEach(k => { if (!seen[k]) seen[k] = ref; });
       if (!cell(r, "pass")) set(r, "pass", newPassword_());
       const isNew = r[C.ts] instanceof Date ? r[C.ts].getTime() > from : includeOld;
-      if (sendEmail && isNew && !cell(r, "sent") && cell(r, "email") && MailApp.getRemainingDailyQuota() > 0) {
+      if (sendEmail && isNew && !cell(r, "sent") && cell(r, "email") && mailLeft_() > 0) {
         if (sendLoginEmail_(cell(r, "email"), cell(r, "name"), ref, cell(r, "pass"), false)) { set(r, "sent", new Date()); sent++; }
       }
     });
@@ -358,7 +395,7 @@ function sendLoginEmail_(to, name, ref, pass, duplicate) {
     const intro = duplicate
       ? "You have already registered as a Nuqta-e-Aghaz Campus Ambassador, so we have not created a second entry. Here are your existing details:"
       : "Welcome to the Nuqta-e-Aghaz Campus Ambassador Program! Here are your details:";
-    MailApp.sendEmail({
+    mail_({
       to: String(to).trim(),
       subject: (duplicate ? "You're already registered: " : "Your Nuqta-e-Aghaz Ambassador Login: ") + ref,
       htmlBody: "Assalam o Alaikum " + (name || "") + ",<br><br>" + intro + "<br><br>" +
@@ -528,11 +565,11 @@ function resetRequest_(user) {
   if (!acct) return { ok: false, message: "We couldn't find that username. Ambassadors: use your reference number (e.g. NEA07). Others: use your registered email." };
   const cache = CacheService.getScriptCache(), rk = "resetn_" + acct.email, n = Number(cache.get(rk) || 0);
   if (n >= 3) return { ok: false, message: "We've already sent you several codes. Please check your email (and the Spam folder) or try again in an hour." };
-  if (MailApp.getRemainingDailyQuota() < 1) return { ok: false, message: "We can't send emails right now. Please try again tomorrow or message us on WhatsApp." };
+  if (mailLeft_() < 1) return { ok: false, message: "We can't send emails right now. Please try again tomorrow or message us on WhatsApp." };
   const code = String(Math.floor(100000 + Math.random() * 900000));
   cache.put("reset_" + acct.email, JSON.stringify({ code, tries: 0 }), 900);
   cache.put(rk, String(n + 1), 3600);
-  MailApp.sendEmail({ to: acct.email, subject: "Your Nuqta-e-Aghaz password reset code: " + code, name: "Nuqta-e-Aghaz",
+  mail_({ to: acct.email, subject: "Your Nuqta-e-Aghaz password reset code: " + code, name: "Nuqta-e-Aghaz",
     htmlBody: "Assalam o Alaikum " + String(acct.name || "").replace(/</g, "&lt;") + ",<br><br>Your code to reset your portal password is:<br><br>" +
       "<b style='font-size:26px;letter-spacing:4px'>" + code + "</b><br><br>It works for 15 minutes. If you didn't ask for this, ignore this email; your password stays the same." +
       "<br><br>Portal: <a href='" + SITE_URL + "portal.html'>" + SITE_URL + "portal.html</a><br><br>— Team Nuqta-e-Aghaz" });
@@ -735,7 +772,7 @@ function payView_(x) {
 }
 function registrationList_() {
   const pay = payRows_();
-  return { ok: true, generatedAt: new Date().toISOString(), quota: MailApp.getRemainingDailyQuota(), people: registrations_().map(p => Object.assign({}, p, { payment: payView_(pay[p.id]) })) };
+  return { ok: true, generatedAt: new Date().toISOString(), quota: mailLeft_(), people: registrations_().map(p => Object.assign({}, p, { payment: payView_(pay[p.id]) })) };
 }
 function findPerson_(id) { id = String(id || "").trim().toLowerCase(); return registrations_().find(p => p.id === id); }
 function newTicket_(pay) {
@@ -800,9 +837,9 @@ function setPayment_(id, status, note) {
 }
 function sendRejectEmail_(person, x) {
   try {
-    if (MailApp.getRemainingDailyQuota() < 1) return false;
+    if (mailLeft_() < 1) return false;
     const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;"), portal = SITE_URL + "portal.html";
-    MailApp.sendEmail({
+    mail_({
       to: person.email, name: "Nuqta-e-Aghaz", subject: "Nuqta-e-Aghaz: we could not verify your payment",
       htmlBody: "Assalam o Alaikum " + esc(person.name) + ",<br><br>We checked your payment for Nuqta-e-Aghaz and <b>could not verify it</b>, so it is not confirmed yet." +
         (x.note ? "<br><br>Reason: " + esc(x.note) : "") +
@@ -822,7 +859,7 @@ function resendTicket_(id) {
 }
 function sendTicketEmail_(person, x) {
   try {
-    if (MailApp.getRemainingDailyQuota() < 1) return false;
+    if (mailLeft_() < 1) return false;
     const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;"), portal = SITE_URL + "portal.html";
     let qr = null;   // the QR holds only the ticket code, no personal details
     try { qr = UrlFetchApp.fetch("https://quickchart.io/qr?size=300&margin=2&text=" + encodeURIComponent(x.ticket)).getBlob().setName("ticket.png"); } catch (e) { Logger.log("QR: " + e); }
@@ -835,7 +872,7 @@ function sendTicketEmail_(person, x) {
         "Your portal: <a href='" + portal + "'>" + portal + "</a><br><br>— Team Nuqta-e-Aghaz",
     };
     if (qr) mail.inlineImages = { qr };
-    MailApp.sendEmail(mail);
+    mail_(mail);
     return true;
   } catch (e) { Logger.log("Ticket email failed: " + e); return false; }
 }
@@ -985,7 +1022,7 @@ function activity_() {
     totals: { accounts, activated: list.filter(p => p.activated || p.logins > 0).length, loggedIn: list.filter(p => p.lastSeen).length, never: list.filter(p => !p.lastSeen).length,
       active24h: since(864e5), active7d: since(7 * 864e5), logins: log.filter(r => String(r[2]) === "login").length },
     groups: { ambassadors: group("Ambassador"), participants: group("Participant") },
-    mail: { quota: MailApp.getRemainingDailyQuota(), autoAmbassadors: SEND_AMBASSADOR_EMAIL, autoParticipants: SEND_PARTICIPANT_EMAIL },
+    mail: { quota: mailLeft_(), autoAmbassadors: SEND_AMBASSADOR_EMAIL, autoParticipants: SEND_PARTICIPANT_EMAIL },
     reminderRound: PropertiesService.getScriptProperties().getProperty("REMIND_ROUND") ? { group: PropertiesService.getScriptProperties().getProperty("REMIND_GROUP") || "all" } : null,
     daily,
     via: Object.keys(via).reduce((o, v) => { o[v] = { logins: via[v].logins, visits: via[v].visits, people: Object.keys(via[v].people).length }; return o; }, {}),
@@ -1057,13 +1094,13 @@ function sendLoginNow_(emails) {
   try {
     (emails || []).map(e => String(e).trim().toLowerCase()).forEach(e => {
       const a = acc[e]; if (!a || !a.pass) { failed++; return; }
-      if (MailApp.getRemainingDailyQuota() < 1) { noQuota++; return; }
+      if (mailLeft_() < 1) { noQuota++; return; }
       const ok = a.kind === "amb" ? sendLoginEmail_(a.email, a.name, a.code, a.pass, false) : sendParticipantEmail_(a.email, a.name, a.pass, a.forms);
       if (ok) { markLoginSent_(a.email); sent++; } else failed++;
     });
   } finally { lock.releaseLock(); }
   CacheService.getScriptCache().remove("activity");
-  return { ok: true, sent, failed, noQuota, quota: MailApp.getRemainingDailyQuota() };
+  return { ok: true, sent, failed, noQuota, quota: mailLeft_() };
 }
 /* Dashboard: remind the chosen people now, by "email", "portal" or "both" */
 function remindPeople_(emails, channel) {
@@ -1075,14 +1112,14 @@ function remindPeople_(emails, channel) {
     let via = [];
     if (channel !== "email") { portalReminder_(a); posted++; via.push("Portal"); }
     if (channel !== "portal") {
-      if (MailApp.getRemainingDailyQuota() <= 0) noQuota++;
+      if (mailLeft_() <= 0) noQuota++;
       else if (a.pass && sendReminderEmail_(a)) { emailed++; via.unshift("Email"); }
       else failed++;
     }
     if (via.length) noteReminder_(sh, done, a, via.join(" + "));
   });
   CacheService.getScriptCache().remove("activity");
-  return { ok: true, emailed, posted, failed, noQuota, quota: MailApp.getRemainingDailyQuota() };
+  return { ok: true, emailed, posted, failed, noQuota, quota: mailLeft_() };
 }
 /* Everyone with a password who has never signed in: [{ email, name, user, pass, group }] */
 function neverLoggedIn_(group) {
@@ -1096,7 +1133,7 @@ function neverLoggedIn_(group) {
 function sendReminderEmail_(p) {
   try {
     const portal = SITE_URL + "portal.html", app = SITE_URL + "install.html";
-    MailApp.sendEmail({
+    mail_({
       to: p.email, name: "Nuqta-e-Aghaz",
       subject: "Reminder: your Nuqta-e-Aghaz portal is waiting for you",
       htmlBody: "Assalam o Alaikum " + String(p.name || "").replace(/</g, "&lt;") + ",<br><br>You haven't signed in to your Nuqta-e-Aghaz portal yet. " +
@@ -1125,7 +1162,7 @@ function runReminders_(group) {
     const todo = neverLoggedIn_(group).filter(p => { const d = done[p.email]; return !d || d.via === "Portal" || (d.last < round && now - d.last > 3 * 864e5); });
     let sent = 0;
     for (const p of todo) {
-      if (MailApp.getRemainingDailyQuota() <= MAIL_RESERVE) break;
+      if (mailLeft_() <= MAIL_RESERVE) break;
       if (!sendReminderEmail_(p)) continue;
       const d = done[p.email];
       noteReminder_(sh, done, p, d && d.via === "Portal" && now - d.last < 864e5 ? "Email + Portal" : "Email");
@@ -1148,11 +1185,11 @@ function startReminders_(group, channel) {
       const d = done[p.email]; if (d && /Portal/.test(d.via) && Date.now() - d.last < 864e5) return;   // already got a portal notice today
       portalReminder_(p); noteReminder_(sh, done, p, "Portal"); posted++;
     });
-    if (channel === "portal") { CacheService.getScriptCache().remove("activity"); return { ok: true, sent: 0, posted, left: 0, quota: MailApp.getRemainingDailyQuota() }; }
+    if (channel === "portal") { CacheService.getScriptCache().remove("activity"); return { ok: true, sent: 0, posted, left: 0, quota: mailLeft_() }; }
   }
   if (!pr.getProperty("REMIND_ROUND")) { pr.setProperty("REMIND_ROUND", String(Date.now())); pr.setProperty("REMIND_GROUP", group || "all"); }
   const r = runReminders_();
-  return { ok: true, sent: r.sent, posted, left: Math.max(0, r.left), quota: MailApp.getRemainingDailyQuota() };
+  return { ok: true, sent: r.sent, posted, left: Math.max(0, r.left), quota: mailLeft_() };
 }
 /* Can also be run by hand from the editor */
 function sendLoginReminders() { Logger.log(JSON.stringify(startReminders_("all"))); }
@@ -1286,9 +1323,9 @@ function replyMessage_(id, reply, attachment) {
   try { att = hasFile ? saveAttachment_(attachment, "team") : null; } catch (e) { return { error: e.message }; }
   sh.getRange(row, 7, 1, 3).setValues([["Answered", reply.slice(0, 5000), new Date()]]);
   sh.getRange(row, 11).setValue(att ? JSON.stringify(att) : "");
-  if (EMAIL_REPLIES && r[2] && MailApp.getRemainingDailyQuota() > MAIL_RESERVE) {
+  if (EMAIL_REPLIES && r[2] && mailLeft_() > MAIL_RESERVE) {
     try {
-      MailApp.sendEmail({ to: String(r[2]), subject: "Reply from Team Nuqta-e-Aghaz: " + r[4],
+      mail_({ to: String(r[2]), subject: "Reply from Team Nuqta-e-Aghaz: " + r[4],
         htmlBody: "Assalam o Alaikum " + (r[3] || "") + ",<br><br>" + reply.replace(/</g, "&lt;").replace(/\n/g, "<br>") +
           "<br><br><span style='color:#777'>Your message: " + String(r[5]).replace(/</g, "&lt;") + "</span><br><br>" +
           "See all your messages in your portal: <a href='" + SITE_URL + "portal.html'>" + SITE_URL + "portal.html</a><br><br>— Team Nuqta-e-Aghaz" });

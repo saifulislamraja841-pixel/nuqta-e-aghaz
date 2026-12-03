@@ -202,7 +202,7 @@ window.NuqtaPayments = function (getKey) {
     const base = list(true);
     N.$("#regFilter").innerHTML = F.map(([k, l, f]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l} <span>${N.fmt(base.filter(f).length)}</span></button>`).join("");
     const rows = list(), shown = rows.slice(0, 300);
-    N.$("#regCount").textContent = N.fmt(rows.length) + " people" + (rows.length > shown.length ? " · showing 300, search to find others" : "") + " · Gmail emails left today: " + DATA.quota;
+    N.$("#regCount").textContent = N.fmt(rows.length) + " people" + (rows.length > shown.length ? " · showing 300, search to find others" : "") + " · Emails left today: " + DATA.quota;
     N.$("#regTable").innerHTML = `<thead><tr><th>Name</th><th>Payment</th><th>Registered</th><th>Phone</th><th>University</th><th>Registered for</th><th>Referral</th><th class="num">Due</th></tr></thead><tbody>` +
       (shown.map(p => `<tr><td class="reg-name">${N.esc(p.name || "(no name)")}<small>${N.esc(p.email)}</small></td>
       <td class="reg-pay">${badge(p)}${p.payment && p.payment.ticket && st(p) === "Confirmed" ? ` <small>${N.esc(p.payment.ticket)}</small>` : ""}

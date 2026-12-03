@@ -72,3 +72,6 @@ On **Registrations & payments** press **Read amounts**. The browser reads each p
 
 ### Calling team
 Dashboard → **Calling team** (admin key): add members (each gets a calling code), assign people from Ambassadors, Talent Award, Competitions or unpaid Main event (one phone number goes to one caller), move unfinished calls, and watch calls in the last hour, per hour, per day, overdue follow-ups, latest responses and full history. Members open `calls.html` with their code, call, and log what happened, the response, a note and the next call time until Confirmed or Cancelled. Data is kept in the sheet tabs **Team**, **Call Tasks** and **Call Log**. Marking a call Confirmed does not confirm a payment.
+
+### Brevo email backup (optional)
+Gmail sends about 100 automatic emails a day. When that is used up, the script can send through Brevo (free plan: 300 a day). In Brevo: verify a sender email and create an API key. In Apps Script: **Project Settings → Script properties**, add `BREVO_KEY` and `BREVO_SENDER`. Run `testBrevo` once. Never put the key in a file.

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nuqta">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261203i"><link rel="stylesheet" href="assets/app.css?v=20261203i"><link rel="stylesheet" href="assets/mobile.css?v=20261203i">
+<link rel="stylesheet" href="assets/style.css?v=20261203j"><link rel="stylesheet" href="assets/app.css?v=20261203j"><link rel="stylesheet" href="assets/mobile.css?v=20261203j">
 </head>
 <body class="app">
 <div class="aurora"></div><div class="grain"></div>
@@ -176,12 +176,12 @@
   </main>
 </div>
 
-<script src="config.js?v=20261203i"></script>
-<script src="assets/core.js?v=20261203i"></script>
-<script src="assets/scan.js?v=20261203i"></script>
-<script src="assets/payments.js?v=20261203i"></script>
-<script src="assets/calls.js?v=20261203i"></script>
-<script src="assets/callhead.js?v=20261203i"></script>
+<script src="config.js?v=20261203j"></script>
+<script src="assets/core.js?v=20261203j"></script>
+<script src="assets/scan.js?v=20261203j"></script>
+<script src="assets/payments.js?v=20261203j"></script>
+<script src="assets/calls.js?v=20261203j"></script>
+<script src="assets/callhead.js?v=20261203j"></script>
 <script>
 (function(){
   const N = Nuqta; let REGS; let KEY = N.store.get("nuqta_admin") || N.session.get("nuqta_admin") || "", DATA = null, series = "main", sortKey = "total", sortDir = -1;
@@ -499,7 +499,7 @@
     N.$("#actMail").innerHTML = `<div class="mb-line"><span class="dot ${on ? "on" : "off"}"></span>
       <div><b>Automatic login emails are ${on ? "ON" : M.autoAmbassadors || M.autoParticipants ? "partly ON" : "OFF"}</b>
       <span>${on ? "Everyone who registers gets their username + password by email within 5 minutes. You don't need to do anything." : "Turn on SEND_AMBASSADOR_EMAIL and SEND_PARTICIPANT_EMAIL in Code.gs."}
-      Gmail emails left today: <b class="q">${N.esc(String(M.quota))}</b> (about 100 a day; resets every 24 hours).</span></div></div>
+      Emails left today: <b class="q">${N.esc(String(M.quota))}</b> (Gmail about 100 a day, plus 300 with the Brevo backup if set up).</span></div></div>
       ${missing.length ? `<div class="mb-line warn"><span class="dot off"></span><div><b>${N.fmt(missing.length)} ${missing.length === 1 ? "person has" : "people have"} no login email yet</b>
         <span>Usually because Gmail's daily limit ran out; they get it automatically when it resets. Or send it now.</span></div>
         <button class="btn ${ARM === "loginAll" ? "btn-gold" : "btn-ghost"} btn-sm" data-act="loginAll">${N.icon("mail")}${ARM === "loginAll" ? `Confirm: email ${N.fmt(missing.length)}` : "Send login email now"}</button></div>` : ""}`;
